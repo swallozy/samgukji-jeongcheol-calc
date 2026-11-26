@@ -57,6 +57,7 @@ test('W2 preset costs and ironworks levels match confirmed Korean server values'
   assert.equal(lv2.verified, true);
   assert.equal(SEASON_META.defaultCap, 10000);
   assert.equal(SEASON_META.defaultHourlyRate, 112);
+  assert.equal(SEASON_META.maxHourlyRate, 160);
   assert.equal(
     SIEGE_TARGET_PRESETS.some((p) => p.id === 'custom'),
     false,
@@ -470,19 +471,34 @@ test('discrete 5-minute tick forecast aligns stockAtTime, targetReach, singleSie
   assert.equal(reach966.exactTickMs, BASE_TIME + (14 * 60 + 20) * 1000);
   assert.equal(reach966.timeMs, BASE_TIME + 15 * 60000);
 
-  // 제철소 +40/시간이 12:16:00에 반영될 때, 12:20:00 (12:19:20 틱)에 200/h 기준 16 증가 (966 + 16.666 -> 982)
-  const withBoost = calculateStockAtTime({
+  // 제철소 +20/시간이 12:16:00에 반영될 때(150 -> 170 → 상한 160/h 적용!), 12:20:00 (12:19:20 틱)에
+  // 150/12(12.5) + 160/12(13.333) = 25.833 -> 953 + 25.833 = 978
+  const withBoostCapped = calculateStockAtTime({
     currentStock: 953,
-    baseHourlyRate: 160,
+    baseHourlyRate: 150,
     cap: 10000,
     baseTime,
     tickBaseTime,
     targetTime: BASE_TIME + 20 * 60000,
-    boosts: [{ id: 'iw', hourlyDelta: 40, count: 1, effectiveAt: BASE_TIME + 16 * 60000 }],
+    boosts: [{ id: 'iw', hourlyDelta: 20, count: 1, effectiveAt: BASE_TIME + 16 * 60000 }],
     tickIntervalMinutes: 5,
     gridOffsetMs: offsetMs,
   });
-  assert.equal(withBoost.projectedStock, 983); // 953 + 13.333 + 16.666 = 983
+  assert.equal(withBoostCapped.finalRate, 160);
+  assert.equal(withBoostCapped.projectedStock, 978);
+
+  // 즉시 적용 제철소도 160/시간 상한으로 제한되어야 함
+  const immediateCap = calculateStockAtTime({
+    currentStock: 100,
+    baseHourlyRate: 155,
+    cap: 10000,
+    baseTime,
+    targetTime: baseTime + 3600000,
+    boosts: [{ id: 'iw2', level: 3, count: 1, hourlyDelta: 10, effectiveAt: '' }],
+  });
+  assert.equal(immediateCap.rawStartRate, 165);
+  assert.equal(immediateCap.effectiveStartRate, 160);
+  assert.equal(immediateCap.projectedStock, 260);
 
   // 연쇄 공성 자동 ETA도 5분 틱 기준으로 잡히고 모든 단계가 즉시 실행 가능해야 함
   const autoEta = computeAutoEtaSchedule({

@@ -183,7 +183,7 @@ function normalizeLoadedState(parsed, fresh) {
     routeName: parsed.routeName ?? fresh.routeName,
     activeTab: parsed.activeTab ?? fresh.activeTab,
     baseHourlyRate: Number.isFinite(Number(parsed.baseHourlyRate))
-      ? Number(parsed.baseHourlyRate)
+      ? Math.min(SEASON_META.maxHourlyRate, Math.max(0, Number(parsed.baseHourlyRate)))
       : fresh.baseHourlyRate,
     cap: Number.isFinite(Number(parsed.cap)) ? Number(parsed.cap) : fresh.cap,
     targetGoalAmount: Number.isFinite(Number(parsed.targetGoalAmount))
@@ -388,7 +388,8 @@ export function App() {
     [state.boosts, effectiveTickBaseMs]
   );
 
-  const effectiveStartRate = Math.max(0, state.baseHourlyRate + rateSchedule.immediateBoost);
+  const rawStartRate = Math.max(0, state.baseHourlyRate + rateSchedule.immediateBoost);
+  const effectiveStartRate = Math.min(SEASON_META.maxHourlyRate, rawStartRate);
 
   const timeToCap = useMemo(
     () =>
@@ -397,13 +398,23 @@ export function App() {
         waitBaseMs: effectiveBaseTimeMs,
         initialStock: effectiveExactStock,
         initialRate: effectiveStartRate,
+        initialRawRate: rawStartRate,
+        maxHourlyRate: SEASON_META.maxHourlyRate,
         cap: state.cap,
         requiredCost: state.cap,
         scheduledChanges: rateSchedule.scheduledChanges,
         tickIntervalMinutes: SEASON_META.tickIntervalMinutes,
         gridOffsetMs: SEASON_META.tickGridOffsetMs,
       }),
-    [effectiveTickBaseMs, effectiveBaseTimeMs, effectiveExactStock, effectiveStartRate, state.cap, rateSchedule]
+    [
+      effectiveTickBaseMs,
+      effectiveBaseTimeMs,
+      effectiveExactStock,
+      effectiveStartRate,
+      rawStartRate,
+      state.cap,
+      rateSchedule,
+    ]
   );
 
   const targetReach = useMemo(
@@ -781,9 +792,16 @@ export function App() {
           onCurrentStockChange={handleCurrentStockChange}
           baseHourlyRate={state.baseHourlyRate}
           onBaseHourlyRateChange={(baseHourlyRate) =>
-            updateWithSnapshot(() => ({ baseHourlyRate }))
+            updateWithSnapshot(() => ({
+              baseHourlyRate: Math.min(
+                SEASON_META.maxHourlyRate,
+                Math.max(0, Number(baseHourlyRate) || 0)
+              ),
+            }))
           }
           effectiveStartRate={effectiveStartRate}
+          rawStartRate={rawStartRate}
+          maxHourlyRate={SEASON_META.maxHourlyRate}
           cap={state.cap}
           onCapChange={(cap) => updateWithSnapshot(() => ({ cap }))}
           connectionRuleActive={state.rules.connectionRuleActive ?? true}
@@ -808,6 +826,10 @@ export function App() {
         <IronworksPlanner
           boosts={state.boosts}
           baseTimeMs={effectiveBaseTimeMs}
+          baseHourlyRate={state.baseHourlyRate}
+          effectiveStartRate={effectiveStartRate}
+          rawStartRate={rawStartRate}
+          maxHourlyRate={SEASON_META.maxHourlyRate}
           onAddBoost={handleAddBoost}
           onUpdateBoost={handleUpdateBoost}
           onRemoveBoost={handleRemoveBoost}

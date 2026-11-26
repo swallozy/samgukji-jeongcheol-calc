@@ -3,8 +3,25 @@ import { ChevronDown, ChevronUp, Hammer, Plus, Trash2 } from 'lucide-react';
 import { IRONWORKS_LEVELS } from '@jeongcheol/core';
 import { DateTimePicker } from './DateTimePicker.jsx';
 
-export function IronworksPlanner({ boosts, baseTimeMs, onAddBoost, onUpdateBoost, onRemoveBoost }) {
+export function IronworksPlanner({
+  boosts,
+  baseTimeMs,
+  baseHourlyRate = 0,
+  effectiveStartRate = baseHourlyRate,
+  rawStartRate = effectiveStartRate,
+  maxHourlyRate = 160,
+  onAddBoost,
+  onUpdateBoost,
+  onRemoveBoost,
+}) {
   const [expanded, setExpanded] = useState(() => boosts.length > 0);
+  const plannedBoostDelta = boosts.reduce(
+    (sum, item) => sum + (Number(item.hourlyDelta) || 0) * Math.max(1, Number(item.count) || 1),
+    0
+  );
+  const plannedRawRate = Math.max(0, baseHourlyRate + plannedBoostDelta);
+  const isOverCap = rawStartRate > maxHourlyRate || plannedRawRate > maxHourlyRate;
+  const peakRawRate = Math.max(rawStartRate, plannedRawRate);
 
   const totalBoostRate = boosts.reduce(
     (sum, item) => sum + (Number(item.hourlyDelta) || 0) * Math.max(1, Number(item.count) || 1),
@@ -75,8 +92,26 @@ export function IronworksPlanner({ boosts, baseTimeMs, onAddBoost, onUpdateBoost
         </div>
       </div>
 
+      {isOverCap && (
+        <div className="alert-line warn" style={{ marginTop: '12px' }}>
+          <span>
+            ⚠️ 시간당 정철 생산 상한은 <strong>{maxHourlyRate}/시간</strong>입니다. 제철소 합산{' '}
+            <strong className="num">{peakRawRate}/시간</strong> 중 초과분({peakRawRate - maxHourlyRate}
+            /시간)은 반영되지 않고 최대 <strong>{maxHourlyRate}/시간</strong>까지만 생산됩니다.
+          </span>
+        </div>
+      )}
+
       {expanded && (
         <div style={{ marginTop: '14px' }}>
+          {!isOverCap && baseHourlyRate >= maxHourlyRate && (
+            <div className="alert-line warn" style={{ marginBottom: '10px' }}>
+              <span>
+                ℹ️ 기본 시간당 생산량이 이미 최대 상한(<strong>{maxHourlyRate}/시간</strong>)에
+                도달했습니다. 제철소를 추가해도 {maxHourlyRate}/시간을 초과하지 않습니다.
+              </span>
+            </div>
+          )}
           {boosts.length === 0 ? (
             <div
               style={{

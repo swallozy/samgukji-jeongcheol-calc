@@ -45,6 +45,15 @@ export function clampNonNegative(value, fallback = 0) {
   return num;
 }
 
+function clampHourlyRate(rate, maxHourlyRate = SEASON_META.maxHourlyRate) {
+  const safe = Math.max(0, Number(rate) || 0);
+  const max = Number(maxHourlyRate);
+  if (Number.isFinite(max) && max > 0) {
+    return Math.min(max, safe);
+  }
+  return safe;
+}
+
 /**
  * 목표 성지·관문 레벨에 해당하는 거리 간격당 정철 증가 수치를 찾습니다.
  * (4~8레벨: 500, 9~12레벨: 1,500, 13~20레벨: 3,000)
@@ -216,17 +225,21 @@ function advanceStock({
   endMs,
   initialStock,
   initialRate,
+  initialRawRate,
   cap,
   scheduledChanges,
   tickIntervalMinutes = 0,
   gridOffsetMs = 0,
+  maxHourlyRate = SEASON_META.maxHourlyRate,
 }) {
+  const startRawRate = Number.isFinite(Number(initialRawRate)) ? Number(initialRawRate) : initialRate;
   if (endMs <= startMs) {
     const clamped = Math.min(cap, initialStock);
     return {
       stock: clamped,
       overflow: Math.max(0, initialStock - clamped),
-      finalRate: initialRate,
+      finalRate: clampHourlyRate(startRawRate, maxHourlyRate),
+      finalRawRate: startRawRate,
     };
   }
 
@@ -241,7 +254,8 @@ function advanceStock({
     let cursorK = startK;
     let stock = Math.min(cap, initialStock);
     let overflow = Math.max(0, initialStock - stock);
-    let currentRate = initialRate;
+    let rawRate = startRawRate;
+    let currentRate = clampHourlyRate(rawRate, maxHourlyRate);
     const postTickRateChanges = [];
 
     const applyTickGain = (tickCount) => {
@@ -269,7 +283,8 @@ function advanceStock({
         applyTickGain(changeK - 1 - cursorK);
         cursorK = changeK - 1;
       }
-      currentRate = Math.max(0, currentRate + change.delta);
+      rawRate = Math.max(0, rawRate + change.delta);
+      currentRate = clampHourlyRate(rawRate, maxHourlyRate);
     }
 
     if (endK > cursorK) {
@@ -277,16 +292,18 @@ function advanceStock({
     }
 
     for (const change of postTickRateChanges) {
-      currentRate = Math.max(0, currentRate + change.delta);
+      rawRate = Math.max(0, rawRate + change.delta);
+      currentRate = clampHourlyRate(rawRate, maxHourlyRate);
     }
 
-    return { stock, overflow, finalRate: currentRate };
+    return { stock, overflow, finalRate: currentRate, finalRawRate: rawRate };
   }
 
   let cursorMs = startMs;
   let stock = Math.min(cap, initialStock);
   let overflow = Math.max(0, initialStock - stock);
-  let currentRate = initialRate;
+  let rawRate = startRawRate;
+  let currentRate = clampHourlyRate(rawRate, maxHourlyRate);
 
   for (const change of scheduledChanges) {
     if (change.timeMs <= startMs) continue;
@@ -304,7 +321,8 @@ function advanceStock({
       }
       cursorMs = change.timeMs;
     }
-    currentRate = Math.max(0, currentRate + change.delta);
+    rawRate = Math.max(0, rawRate + change.delta);
+    currentRate = clampHourlyRate(rawRate, maxHourlyRate);
   }
 
   if (endMs > cursorMs) {
@@ -319,7 +337,7 @@ function advanceStock({
     }
   }
 
-  return { stock, overflow, finalRate: currentRate };
+  return { stock, overflow, finalRate: currentRate, finalRawRate: rawRate };
 }
 
 /**
@@ -330,14 +348,17 @@ export function findEarliestAffordableTime({
   startMs,
   initialStock,
   initialRate,
+  initialRawRate,
   cap,
   requiredCost,
   scheduledChanges = [],
   tickIntervalMinutes = 0,
   gridOffsetMs = 0,
   waitBaseMs,
+  maxHourlyRate = SEASON_META.maxHourlyRate,
 }) {
   const safeWaitBase = Number.isFinite(waitBaseMs) ? waitBaseMs : startMs;
+  const startRawRate = Number.isFinite(Number(initialRawRate)) ? Number(initialRawRate) : initialRate;
   const displayInitialStock = Math.floor(Math.min(cap, initialStock) + STOCK_EPS);
   if (requiredCost <= displayInitialStock) {
     return { status: 'ready', timeMs: safeWaitBase, waitMs: 0 };
@@ -355,7 +376,8 @@ export function findEarliestAffordableTime({
     const startK = slotIndexAtOrBefore(startMs, tickMs, normalizedOffset);
     let cursorK = startK;
     let stock = Math.min(cap, initialStock);
-    let currentRate = initialRate;
+    let rawRate = startRawRate;
+    let currentRate = clampHourlyRate(rawRate, maxHourlyRate);
 
     const resolveTicksInSegment = (rate, maxTicks) => {
       if (rate <= 0) return null;
@@ -390,7 +412,8 @@ export function findEarliestAffordableTime({
         stock = Math.min(cap, stock + (currentRate * preTicks * tickMinutes) / 60);
         cursorK = changeK - 1;
       }
-      currentRate = Math.max(0, currentRate + change.delta);
+      rawRate = Math.max(0, rawRate + change.delta);
+      currentRate = clampHourlyRate(rawRate, maxHourlyRate);
     }
 
     const hit = resolveTicksInSegment(currentRate, Infinity);
@@ -400,7 +423,8 @@ export function findEarliestAffordableTime({
 
   let cursorMs = startMs;
   let stock = Math.min(cap, initialStock);
-  let currentRate = initialRate;
+  let rawRate = startRawRate;
+  let currentRate = clampHourlyRate(rawRate, maxHourlyRate);
 
   for (const change of scheduledChanges) {
     if (change.timeMs <= startMs) continue;
@@ -415,7 +439,8 @@ export function findEarliestAffordableTime({
 
     stock = Math.min(cap, stock + segGain);
     cursorMs = change.timeMs;
-    currentRate = Math.max(0, currentRate + change.delta);
+    rawRate = Math.max(0, rawRate + change.delta);
+    currentRate = clampHourlyRate(rawRate, maxHourlyRate);
   }
 
   if (currentRate <= 0) {
@@ -440,6 +465,7 @@ export function calculateStockAtTime({
   tickIntervalMinutes = 0,
   gridOffsetMs = 0,
   tickBaseTime,
+  maxHourlyRate = SEASON_META.maxHourlyRate,
 } = {}) {
   const baseMs = toEpochMs(baseTime);
   const parsedTickBase = tickBaseTime ? toEpochMs(tickBaseTime) : NaN;
@@ -448,10 +474,11 @@ export function calculateStockAtTime({
   const safeCap = Math.max(1, clampNonNegative(cap, SEASON_META.defaultCap));
   const safeExactStock = Math.min(safeCap, clampNonNegative(currentStock, 0));
   const displayStock = Math.floor(safeExactStock + STOCK_EPS);
-  const safeBaseRate = clampNonNegative(baseHourlyRate, 0);
+  const safeBaseRate = clampHourlyRate(clampNonNegative(baseHourlyRate, 0), maxHourlyRate);
 
   const { immediateBoost, scheduledChanges } = buildRateSchedule(boosts, tickBaseMs);
-  const effectiveStartRate = Math.max(0, safeBaseRate + immediateBoost);
+  const rawStartRate = Math.max(0, safeBaseRate + immediateBoost);
+  const effectiveStartRate = clampHourlyRate(rawStartRate, maxHourlyRate);
 
   const isInvalidTargetTime = !Number.isFinite(targetMs) || targetMs < baseMs;
   const evalEndMs = isInvalidTargetTime ? baseMs : targetMs;
@@ -461,10 +488,12 @@ export function calculateStockAtTime({
     endMs: evalEndMs,
     initialStock: safeExactStock,
     initialRate: effectiveStartRate,
+    initialRawRate: rawStartRate,
     cap: safeCap,
     scheduledChanges,
     tickIntervalMinutes,
     gridOffsetMs,
+    maxHourlyRate,
   });
 
   const projectedStock = Math.floor(exactProjected + STOCK_EPS);
@@ -479,6 +508,8 @@ export function calculateStockAtTime({
     currentStock: displayStock,
     exactStock: safeExactStock,
     cap: safeCap,
+    maxHourlyRate,
+    rawStartRate,
     effectiveStartRate,
     finalRate,
     projectedStock,
@@ -505,6 +536,7 @@ export function calculateSingleSiege({
   tickIntervalMinutes = 0,
   gridOffsetMs = 0,
   tickBaseTime,
+  maxHourlyRate = SEASON_META.maxHourlyRate,
 } = {}) {
   const projection = calculateStockAtTime({
     currentStock,
@@ -516,6 +548,7 @@ export function calculateSingleSiege({
     tickIntervalMinutes,
     gridOffsetMs,
     tickBaseTime,
+    maxHourlyRate,
   });
 
   const cost = calculateSiegeCost(target, rules);
@@ -527,11 +560,13 @@ export function calculateSingleSiege({
     waitBaseMs: projection.baseTimeMs,
     initialStock: projection.exactStock,
     initialRate: projection.effectiveStartRate,
+    initialRawRate: projection.rawStartRate,
     cap: projection.cap,
     requiredCost: cost.totalCost,
     scheduledChanges: projection.scheduledChanges,
     tickIntervalMinutes,
     gridOffsetMs,
+    maxHourlyRate,
   });
 
   return {
@@ -540,6 +575,8 @@ export function calculateSingleSiege({
     isInvalidTargetTime: projection.isInvalidTargetTime,
     currentStock: projection.currentStock,
     cap: projection.cap,
+    maxHourlyRate: projection.maxHourlyRate,
+    rawStartRate: projection.rawStartRate,
     effectiveStartRate: projection.effectiveStartRate,
     finalRate: projection.finalRate,
     cost,
@@ -566,6 +603,7 @@ export function calculateTargetReach({
   tickIntervalMinutes = 0,
   gridOffsetMs = 0,
   tickBaseTime,
+  maxHourlyRate = SEASON_META.maxHourlyRate,
 } = {}) {
   const baseMs = toEpochMs(baseTime);
   const parsedTickBase = tickBaseTime ? toEpochMs(tickBaseTime) : NaN;
@@ -573,11 +611,12 @@ export function calculateTargetReach({
   const safeCap = Math.max(1, clampNonNegative(cap, SEASON_META.defaultCap));
   const safeExactStock = Math.min(safeCap, clampNonNegative(currentStock, 0));
   const displayStock = Math.floor(safeExactStock + STOCK_EPS);
-  const safeBaseRate = clampNonNegative(baseHourlyRate, 0);
+  const safeBaseRate = clampHourlyRate(clampNonNegative(baseHourlyRate, 0), maxHourlyRate);
   const safeTarget = clampNonNegative(targetAmount, 0);
 
   const { immediateBoost, scheduledChanges } = buildRateSchedule(boosts, tickBaseMs);
-  const effectiveStartRate = Math.max(0, safeBaseRate + immediateBoost);
+  const rawStartRate = Math.max(0, safeBaseRate + immediateBoost);
+  const effectiveStartRate = clampHourlyRate(rawStartRate, maxHourlyRate);
   const neededAmount = Math.max(0, safeTarget - displayStock);
 
   const reach = findEarliestAffordableTime({
@@ -585,19 +624,23 @@ export function calculateTargetReach({
     waitBaseMs: baseMs,
     initialStock: safeExactStock,
     initialRate: effectiveStartRate,
+    initialRawRate: rawStartRate,
     cap: safeCap,
     requiredCost: safeTarget,
     scheduledChanges,
     tickIntervalMinutes,
     gridOffsetMs,
+    maxHourlyRate,
   });
 
   return {
     baseTimeMs: baseMs,
     currentStock: displayStock,
     cap: safeCap,
+    maxHourlyRate,
     targetAmount: safeTarget,
     neededAmount,
+    rawStartRate,
     effectiveStartRate,
     ...reach,
   };
@@ -625,6 +668,7 @@ export function resolveLiveAnchorStock({
   tickIntervalMinutes = SEASON_META.tickIntervalMinutes ?? 5,
   alignToClockGrid = true,
   gridOffsetMs = 0,
+  maxHourlyRate = SEASON_META.maxHourlyRate,
 } = {}) {
   const safeAnchorMs = toEpochMs(anchorTimeMs);
   const safeNowMs = toEpochMs(nowMs);
@@ -662,6 +706,7 @@ export function resolveLiveAnchorStock({
             boosts,
             tickIntervalMinutes: safeTickMinutes,
             gridOffsetMs: alignToClockGrid ? gridOffsetMs : anchorSlotMs,
+            maxHourlyRate,
           })
         : null;
 
@@ -700,6 +745,7 @@ export function resolveLiveAnchorStock({
     boosts,
     tickIntervalMinutes: safeTickMinutes,
     gridOffsetMs: alignToClockGrid ? gridOffsetMs : anchorSlotMs,
+    maxHourlyRate,
   });
 
   let nextTickTimeMs = null;
@@ -718,6 +764,7 @@ export function resolveLiveAnchorStock({
       boosts,
       tickIntervalMinutes: safeTickMinutes,
       gridOffsetMs: alignToClockGrid ? gridOffsetMs : anchorSlotMs,
+      maxHourlyRate,
     });
     nextTickGain = Math.max(0, nextProjection.projectedStock - projection.projectedStock);
   }
@@ -758,6 +805,7 @@ export function simulateTimeline({
   tickIntervalMinutes = 0,
   gridOffsetMs = 0,
   tickBaseTime,
+  maxHourlyRate = SEASON_META.maxHourlyRate,
 } = {}) {
   const baseMs = toEpochMs(baseTime);
   const parsedTickBase = tickBaseTime ? toEpochMs(tickBaseTime) : NaN;
@@ -765,10 +813,11 @@ export function simulateTimeline({
   const safeCap = Math.max(1, clampNonNegative(cap, SEASON_META.defaultCap));
   const safeExactStock = Math.min(safeCap, clampNonNegative(currentStock, 0));
   const displayStock = Math.floor(safeExactStock + STOCK_EPS);
-  const safeBaseRate = clampNonNegative(baseHourlyRate, 0);
+  const safeBaseRate = clampHourlyRate(clampNonNegative(baseHourlyRate, 0), maxHourlyRate);
 
   const { immediateBoost, scheduledChanges } = buildRateSchedule(boosts, tickBaseMs);
-  const effectiveStartRate = Math.max(0, safeBaseRate + immediateBoost);
+  let rawRate = Math.max(0, safeBaseRate + immediateBoost);
+  const effectiveStartRate = clampHourlyRate(rawRate, maxHourlyRate);
 
   const mappedEvents = events
     .filter((ev) => ev && ev.enabled !== false)
@@ -810,11 +859,13 @@ export function simulateTimeline({
       waitBaseMs: cursorMs,
       initialStock: stock,
       initialRate: currentRate,
+      initialRawRate: rawRate,
       cap: safeCap,
       requiredCost: cost.totalCost,
       scheduledChanges,
       tickIntervalMinutes,
       gridOffsetMs,
+      maxHourlyRate,
     });
 
     const advanced = advanceStock({
@@ -822,10 +873,12 @@ export function simulateTimeline({
       endMs: stepEndMs,
       initialStock: stock,
       initialRate: currentRate,
+      initialRawRate: rawRate,
       cap: safeCap,
       scheduledChanges,
       tickIntervalMinutes,
       gridOffsetMs,
+      maxHourlyRate,
     });
 
     const exactBeforeSpend = advanced.stock;
@@ -855,6 +908,7 @@ export function simulateTimeline({
     cursorMs = stepEndMs;
     cursorTickMs = Math.max(cursorTickMs, stepEndMs);
     stock = exactAfterSpend;
+    rawRate = advanced.finalRawRate;
     currentRate = advanced.finalRate;
 
     return {
@@ -879,17 +933,20 @@ export function simulateTimeline({
     waitBaseMs: cursorMs,
     initialStock: stock,
     initialRate: currentRate,
+    initialRawRate: rawRate,
     cap: safeCap,
     requiredCost: safeCap,
     scheduledChanges,
     tickIntervalMinutes,
     gridOffsetMs,
+    maxHourlyRate,
   });
 
   return {
     baseTimeMs: baseMs,
     currentStock: displayStock,
     cap: safeCap,
+    maxHourlyRate,
     effectiveStartRate,
     finalRate: currentRate,
     scheduledChanges,
@@ -924,19 +981,21 @@ export function computeAutoEtaSchedule({
   tickIntervalMinutes = 0,
   gridOffsetMs = 0,
   tickBaseTime,
+  maxHourlyRate = SEASON_META.maxHourlyRate,
 } = {}) {
   const baseMs = toEpochMs(baseTime);
   const parsedTickBase = tickBaseTime ? toEpochMs(tickBaseTime) : NaN;
   const tickBaseMs = Number.isFinite(parsedTickBase) ? parsedTickBase : baseMs;
   const safeCap = Math.max(1, clampNonNegative(cap, SEASON_META.defaultCap));
   const safeExactStock = Math.min(safeCap, clampNonNegative(currentStock, 0));
-  const safeBaseRate = clampNonNegative(baseHourlyRate, 0);
+  const safeBaseRate = clampHourlyRate(clampNonNegative(baseHourlyRate, 0), maxHourlyRate);
 
   const { immediateBoost, scheduledChanges } = buildRateSchedule(boosts, tickBaseMs);
   let cursorMs = baseMs;
   let cursorTickMs = tickBaseMs;
   let stock = safeExactStock;
-  let currentRate = Math.max(0, safeBaseRate + immediateBoost);
+  let rawRate = Math.max(0, safeBaseRate + immediateBoost);
+  let currentRate = clampHourlyRate(rawRate, maxHourlyRate);
   let hasAllianceCityYet = !(rules.allianceHasNoCities ?? false);
 
   const scheduledEvents = events.map((ev) => {
@@ -952,11 +1011,13 @@ export function computeAutoEtaSchedule({
       waitBaseMs: cursorMs,
       initialStock: stock,
       initialRate: currentRate,
+      initialRawRate: rawRate,
       cap: safeCap,
       requiredCost: cost.totalCost,
       scheduledChanges,
       tickIntervalMinutes,
       gridOffsetMs,
+      maxHourlyRate,
     });
 
     if (earliest.timeMs !== null) {
@@ -965,14 +1026,17 @@ export function computeAutoEtaSchedule({
         endMs: earliest.timeMs,
         initialStock: stock,
         initialRate: currentRate,
+        initialRawRate: rawRate,
         cap: safeCap,
         scheduledChanges,
         tickIntervalMinutes,
         gridOffsetMs,
+        maxHourlyRate,
       });
       cursorMs = earliest.timeMs;
       cursorTickMs = Math.max(cursorTickMs, earliest.timeMs);
       stock = Math.max(0, advanced.stock - cost.totalCost);
+      rawRate = advanced.finalRawRate;
       currentRate = advanced.finalRate;
       return { ...ev, scheduledAt: earliest.timeMs };
     }
@@ -994,6 +1058,7 @@ export function computeAutoEtaSchedule({
       preserveOrder: true,
       tickIntervalMinutes,
       gridOffsetMs,
+      maxHourlyRate,
     }),
   };
 }

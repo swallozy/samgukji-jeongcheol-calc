@@ -40,6 +40,8 @@ export function StatusPanel({
   baseHourlyRate,
   onBaseHourlyRateChange,
   effectiveStartRate,
+  rawStartRate = effectiveStartRate,
+  maxHourlyRate = 160,
   cap,
   onCapChange,
   connectionRuleActive,
@@ -70,6 +72,8 @@ export function StatusPanel({
 
   const fillPercent = Math.min(100, Math.max(0, (currentStock / Math.max(1, cap)) * 100));
   const boostDiff = effectiveStartRate - baseHourlyRate;
+  const isImmediateRateCapped = rawStartRate > maxHourlyRate;
+  const isAtMaxRate = effectiveStartRate >= maxHourlyRate;
 
   const quickGoalAmounts = Array.from(new Set([1500, 3000, 4500, 6000, 8000, cap])).sort(
     (a, b) => a - b
@@ -239,22 +243,46 @@ export function StatusPanel({
         </div>
 
         <div className="field">
-          <label htmlFor="hourly-rate-input">
-            <span>기본 시간당 생산량</span>
-            {boostDiff !== 0 && (
-              <span className="badge badge-emerald num">
+          <label htmlFor="hourly-rate-input" style={{ flexWrap: 'nowrap', gap: '8px' }}>
+            <span style={{ whiteSpace: 'nowrap' }}>기본 시간당 생산량</span>
+            {isImmediateRateCapped ? (
+              <span className="badge badge-amber num" style={{ whiteSpace: 'nowrap' }}>
+                상한 {maxHourlyRate}/h 적용
+              </span>
+            ) : boostDiff !== 0 ? (
+              <span className="badge badge-emerald num" style={{ whiteSpace: 'nowrap' }}>
                 제철소 반영 {effectiveStartRate}/h
               </span>
+            ) : (
+              isAtMaxRate && (
+                <span className="badge badge-amber num" style={{ whiteSpace: 'nowrap' }}>
+                  최대 {maxHourlyRate}/h
+                </span>
+              )
             )}
           </label>
           <input
             id="hourly-rate-input"
             type="number"
             min="0"
+            max={maxHourlyRate}
             className="input num"
             value={baseHourlyRate}
-            onChange={(e) => onBaseHourlyRateChange(Math.max(0, Number(e.target.value) || 0))}
+            onChange={(e) => {
+              const parsed = Math.max(0, Number(e.target.value) || 0);
+              const clamped = Math.min(maxHourlyRate, parsed);
+              if (parsed > maxHourlyRate) {
+                e.target.value = String(clamped);
+              }
+              onBaseHourlyRateChange(clamped);
+            }}
           />
+          {isImmediateRateCapped && (
+            <span className="muted-note num" style={{ color: 'var(--accent-amber)' }}>
+              {boostDiff !== 0 ? `제철소 반영 합산 ${rawStartRate}/h` : `합산 ${rawStartRate}/h`} →
+              최대 {maxHourlyRate}/h 제한
+            </span>
+          )}
         </div>
 
         <div className="field">
@@ -368,6 +396,11 @@ export function StatusPanel({
           <span className="num">
             <Gauge size={14} style={{ verticalAlign: '-2px', marginRight: 5, color: '#e5a93c' }} />
             실효 생산: <strong>+{effectiveStartRate.toLocaleString()}/시간</strong>
+            {isImmediateRateCapped
+              ? ` (상한 ${maxHourlyRate}/시간 적용 · 합산 ${rawStartRate}/시간)`
+              : isAtMaxRate
+                ? ` (최대 ${maxHourlyRate}/시간)`
+                : ''}
           </span>
           <span className="num" style={{ color: 'var(--text-secondary)' }}>
             상한 100% 도달:{' '}

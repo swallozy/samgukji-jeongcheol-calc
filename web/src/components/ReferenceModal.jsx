@@ -299,6 +299,15 @@ export function ReferenceModal({ open, onClose, rules, onUpdateRules, onResetRul
                     <span className="badge badge-emerald">확인됨</span>
                   </td>
                 </tr>
+                <tr>
+                  <td>시간당 정철 생산 상한 (W2)</td>
+                  <td>
+                    <strong>160 / 시간</strong>
+                  </td>
+                  <td>
+                    <span className="badge badge-emerald">확인됨</span>
+                  </td>
+                </tr>
               </tbody>
             </table>
           </div>

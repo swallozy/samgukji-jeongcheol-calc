@@ -366,6 +366,13 @@ textarea {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  min-height: 24px;
+}
+
+.field label .badge {
+  padding: 2px 8px;
+  font-size: 11px;
+  line-height: 1.25;
 }
 
 .input,

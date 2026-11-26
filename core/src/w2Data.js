@@ -11,6 +11,7 @@ export const SEASON_META = {
   defaultCap: 10000,
   earlyPhaseCapNote: 'W2 일반 보유 상한 10,000 기준 (초반 패업 단계 등 상한이 다를 경우 상단에서 직접 조정 가능)',
   defaultHourlyRate: 112,
+  maxHourlyRate: 160,
   connectionRulePhaseName: '이릉의 결전',
   noCityMaxLevel: 9,
   // 인게임 실제 5분 틱(:x4:30, :x9:30 부근)에 맞춘 고정 그리드 오프셋(4분 20초)
