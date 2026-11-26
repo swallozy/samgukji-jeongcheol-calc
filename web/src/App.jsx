@@ -23,6 +23,7 @@ import {
   SEASON_META,
   SIEGE_TARGET_PRESETS,
   simulateTimeline,
+  W2_VERIFIED_MARKERS,
 } from '@jeongcheol/core';
 import { StatusPanel } from './components/StatusPanel.jsx';
 import { IronworksPlanner } from './components/IronworksPlanner.jsx';
@@ -99,17 +100,21 @@ function createInitialState(nowMs = Date.now()) {
       },
     ],
     roadPlan: {
-      start: { x: 243, y: 652 },
+      start: { x: 235, y: 582 },
       waypoints: [],
-      end: { x: 750, y: 750 },
+      end: { x: 740, y: 745 },
       completedTiles: 0,
       moveSecondsPerTile: DEFAULT_ROAD_TIMING.moveSecondsPerTile,
       occupySecondsPerTile: DEFAULT_ROAD_TIMING.occupySecondsPerTile,
       pacingMode: 'sequential',
       customSecondsPerTile:
         DEFAULT_ROAD_TIMING.moveSecondsPerTile + DEFAULT_ROAD_TIMING.occupySecondsPerTile,
+      nightPenaltyEnabled: true,
+      useLiveDeparture: true,
+      departureAtMs: roundedNow,
       lanes: 1,
     },
+    mapMarkers: W2_VERIFIED_MARKERS.map((m) => ({ ...m })),
   };
 }
 
@@ -218,6 +223,7 @@ function normalizeLoadedState(parsed, fresh) {
             : fresh.roadPlan.waypoints,
         }
       : fresh.roadPlan,
+    mapMarkers: Array.isArray(parsed.mapMarkers) ? parsed.mapMarkers : fresh.mapMarkers,
   };
 }
 
@@ -859,7 +865,20 @@ export function App() {
             baseTimeMs={effectiveBaseTimeMs}
             roadPlan={state.roadPlan}
             onRoadPlanChange={(roadPlan) => updateState({ roadPlan })}
+            mapMarkers={state.mapMarkers}
+            onMapMarkersChange={(mapMarkers) => updateState({ mapMarkers })}
             singleResult={singleResult}
+            onApplyMarkerToSiege={({ presetId, name }) =>
+              updateState({
+                activeTab: 'single',
+                singleTarget: {
+                  ...state.singleTarget,
+                  presetId,
+                  name,
+                  customBaseCost: '',
+                },
+              })
+            }
           />
         </div>
       ) : (

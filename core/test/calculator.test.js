@@ -5,7 +5,10 @@ import {
   SEASON_META,
   SIEGE_TARGET_PRESETS,
   W2_MAP_META,
+  W2_TERRAIN_ZONES,
+  W2_VERIFIED_MARKERS,
   alignToTickGrid,
+  buildRouteTileTicks,
   calculateRoadRoute,
   calculateSiegeCost,
   calculateSingleSiege,
@@ -15,6 +18,7 @@ import {
   findNearestW2Region,
   formatRoadDuration,
   imagePixelToWorld,
+  parseMapMarkersText,
   resolveLiveAnchorStock,
   simulateTimeline,
   formatTimelineSummary,
@@ -532,13 +536,14 @@ test('W2 diamond map coordinate projection and road-tile route ETA match verifie
   assert.equal(findNearestW2Region(750, 750).name, '남군');
   assert.equal(W2_MAP_META.maxCoord, 1500);
 
-  // 순차 길작: 10칸(이동 8초 + 점령 3분 = 188초/칸) => 1880초 = 31분 20초
+  // 순차 길작 (야간 미적용): 10칸(이동 8초 + 점령 3분 = 188초/칸) => 1880초 = 31분 20초
   const route = calculateRoadRoute({
     start: { x: 243, y: 652 },
     end: { x: 253, y: 658 }, // max(|10|, |6|) = 10칸
     pacingMode: 'sequential',
     moveSecondsPerTile: 8,
     occupySecondsPerTile: 180,
+    nightPenaltyEnabled: false,
     baseTime: BASE_TIME,
     targetReadyTime: BASE_TIME + 45 * 60000,
   });
@@ -547,6 +552,56 @@ test('W2 diamond map coordinate projection and road-tile route ETA match verifie
   assert.equal(route.totalDurationMs, 1880 * 1000);
   assert.equal(formatRoadDuration(route.totalDurationMs), '31분 20초');
   assert.equal(route.canFinishBeforeTarget, true);
+
+  // 야간 패널티(02:00~09:00 3배 = 550초/칸, 주간 190초/칸) 실측 검증:
+  // 16:00 출발 287칸 -> 11/26 11:43:45 도착 (총 19시간 43분 45초)
+  const nightStart = Date.parse('2026-11-25T16:00:00+09:00');
+  const nightRoute = calculateRoadRoute({
+    start: { x: 235, y: 582 },
+    end: { x: 59, y: 741 },
+    completedTiles: 0,
+    moveSecondsPerTile: 10,
+    occupySecondsPerTile: 180,
+    pacingMode: 'sequential',
+    nightPenaltyEnabled: true,
+    baseTime: nightStart + 287 * 0, // anchor at 16:00
+  });
+  // Make custom route with exact 287 tiles: (235,582) -> (235, 582+287=869)
+  const exact287 = calculateRoadRoute({
+    start: { x: 235, y: 582 },
+    end: { x: 235, y: 869 }, // 287 tiles
+    moveSecondsPerTile: 10,
+    occupySecondsPerTile: 180,
+    pacingMode: 'sequential',
+    nightPenaltyEnabled: true,
+    baseTime: nightStart,
+  });
+  assert.equal(exact287.remainingTiles, 287);
+  assert.equal(exact287.nightSecondsPerTile, 550);
+  assert.equal(exact287.crossesNightWindow, true);
+  assert.equal(exact287.estimatedFinishMs, Date.parse('2026-11-26T11:43:45+09:00'));
+  assert.equal(nightRoute.remainingTiles, 176);
+
+  // 10칸 단위 경로 눈금 & 일괄 마커 파싱 검증
+  const ticks = buildRouteTileTicks(
+    [
+      { x: 100, y: 100 },
+      { x: 125, y: 110 },
+    ],
+    10
+  );
+  assert.equal(ticks.length, 2);
+  assert.equal(ticks[0].tileIndex, 10);
+  assert.equal(ticks[1].tileIndex, 20);
+
+  const parsedMarkers = parseMapMarkersText('이릉, 성지, 5렙, 240, 660\n남군 동관문, 관문, 11관문, 920, 740\n요충지A, 요충지, 59, 741');
+  assert.equal(parsedMarkers.length, 3);
+  assert.equal(parsedMarkers[0].type, 'city');
+  assert.equal(parsedMarkers[0].level, 5);
+  assert.equal(parsedMarkers[1].type, 'gate');
+  assert.equal(parsedMarkers[2].type, 'keypoint');
+  assert.equal(W2_TERRAIN_ZONES.length, 16);
+  assert.ok(W2_VERIFIED_MARKERS.length >= 4);
 
   // 경유지(우회) + 완료 타일 차감 + 2방향 맞길작 테스트
   const detour = calculateRoadRoute({

@@ -6,7 +6,24 @@ import {
   LEVEL_BRACKET_PENALTIES,
   SEASON_META,
   SIEGE_TARGET_PRESETS,
+  W2_VERIFIED_MARKERS,
 } from '@jeongcheol/core';
+
+function markersMatchDefault(markers) {
+  if (!Array.isArray(markers) || markers.length !== W2_VERIFIED_MARKERS.length) return false;
+  return markers.every((m, idx) => {
+    const def = W2_VERIFIED_MARKERS[idx];
+    return (
+      m &&
+      m.name === def.name &&
+      m.type === def.type &&
+      (m.level ?? null) === (def.level ?? null) &&
+      Number(m.x) === Number(def.x) &&
+      Number(m.y) === Number(def.y) &&
+      !m.owned
+    );
+  });
+}
 
 function presetsMatchDefault(presets) {
   if (!Array.isArray(presets) || presets.length !== SIEGE_TARGET_PRESETS.length) return false;
@@ -88,8 +105,8 @@ export function encodeShareState(state) {
   };
   if (state.roadPlan) {
     compact.rp = {
-      s: [state.roadPlan.start?.x ?? 243, state.roadPlan.start?.y ?? 652],
-      e: [state.roadPlan.end?.x ?? 750, state.roadPlan.end?.y ?? 750],
+      s: [state.roadPlan.start?.x ?? 235, state.roadPlan.start?.y ?? 582],
+      e: [state.roadPlan.end?.x ?? 740, state.roadPlan.end?.y ?? 745],
       w: Array.isArray(state.roadPlan.waypoints)
         ? state.roadPlan.waypoints.map((pt) => [pt.x, pt.y])
         : [],
@@ -99,7 +116,21 @@ export function encodeShareState(state) {
       pm: state.roadPlan.pacingMode || 'sequential',
       cs: state.roadPlan.customSecondsPerTile ?? 188,
       l: state.roadPlan.lanes || 1,
+      np: state.roadPlan.nightPenaltyEnabled !== false,
+      uld: state.roadPlan.useLiveDeparture !== false,
+      da: state.roadPlan.departureAtMs ?? null,
     };
+  }
+  if (Array.isArray(state.mapMarkers) && !markersMatchDefault(state.mapMarkers)) {
+    compact.mm = state.mapMarkers.map((mk) => ({
+      n: mk.name,
+      t: mk.type,
+      lv: mk.level ?? null,
+      x: mk.x,
+      y: mk.y,
+      ow: mk.owned ? 1 : 0,
+      nt: mk.note || '',
+    }));
   }
   if (
     state.tickIntervalMinutes !== undefined &&
@@ -138,8 +169,25 @@ export function decodeShareState(encoded) {
             pacingMode: data.rp.pm,
             customSecondsPerTile: data.rp.cs,
             lanes: data.rp.l,
+            nightPenaltyEnabled: data.rp.np !== undefined ? Boolean(data.rp.np) : true,
+            useLiveDeparture: data.rp.uld !== undefined ? Boolean(data.rp.uld) : true,
+            departureAtMs: data.rp.da ?? undefined,
           }
         : undefined;
+
+    const mapMarkers = Array.isArray(data.mm)
+      ? data.mm.map((m, idx) => ({
+          id: `mk-shared-${idx}`,
+          name: m.n || `거점 ${idx + 1}`,
+          type: m.t || 'city',
+          level: m.lv ?? null,
+          x: Number(m.x) || 740,
+          y: Number(m.y) || 745,
+          owned: Boolean(m.ow),
+          note: m.nt || '',
+          verified: false,
+        }))
+      : undefined;
 
     return {
       allianceName: data.an,
@@ -159,6 +207,7 @@ export function decodeShareState(encoded) {
       singleTargetTimeMs: data.stt,
       events: Array.isArray(data.ev) ? data.ev : undefined,
       roadPlan,
+      mapMarkers,
     };
   } catch {
     return null;

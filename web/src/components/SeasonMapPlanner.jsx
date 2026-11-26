@@ -1,21 +1,28 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeftRight,
   Check,
   CheckCircle2,
   Compass,
   Copy,
-  LocateFixed,
+  Flag,
+  Layers,
   Map as MapIcon,
   MapPin,
+  MapPinPlus,
   Minus,
+  Moon,
   Plus,
   RotateCcw,
   Route,
+  Search,
+  Swords,
   Trash2,
-  AlertTriangle,
+  Upload,
 } from 'lucide-react';
 import {
+  buildRouteTileTicks,
   calculateRoadRoute,
   clampMapCoord,
   DEFAULT_ROAD_TIMING,
@@ -23,17 +30,27 @@ import {
   formatDateTimeKST,
   formatRoadDuration,
   imagePixelToWorld,
+  MAP_MARKER_TYPES,
+  parseMapMarkersText,
   ROAD_PACING_MODES,
   SEASON_META,
+  SIEGE_TARGET_PRESETS,
   W2_MAP_META,
+  W2_MOUNTAIN_RIDGES,
   W2_REGIONS,
+  W2_RIVERS,
+  W2_TERRAIN_ZONES,
+  W2_TRUNK_ROADS,
+  W2_VERIFIED_MARKERS,
   worldToImagePixel,
 } from '@jeongcheol/core';
+import { DateTimePicker } from './DateTimePicker.jsx';
 
 const TOOL_MODES = [
   { id: 'end', label: '목표 찍기', color: '#f5c66b' },
   { id: 'start', label: '출발 찍기', color: '#34d399' },
-  { id: 'waypoint', label: '우회 경유점 추가', color: '#38bdf8' },
+  { id: 'waypoint', label: '우회 경유점', color: '#38bdf8' },
+  { id: 'add-marker', label: '거점 기입 (+)', color: '#a78bfa' },
 ];
 
 const CORNER_BADGES = [
@@ -43,12 +60,55 @@ const CORNER_BADGES = [
   { label: '동 (1500, 1500)', x: 1500, y: 1500, anchor: 'end', dx: 20, dy: -14 },
 ];
 
+const ZONE_FILL_BY_GROUP = {
+  north: 'rgba(132, 92, 62, 0.14)',
+  south: 'rgba(52, 114, 96, 0.15)',
+  front: 'rgba(65, 118, 86, 0.17)',
+  core: 'rgba(176, 134, 52, 0.16)',
+};
+
+function pointsToSvgStr(pts) {
+  return pts
+    .map(([x, y]) => {
+      const p = worldToImagePixel(x, y);
+      return `${p.px.toFixed(1)},${p.py.toFixed(1)}`;
+    })
+    .join(' ');
+}
+
+function pointsToPathD(pts) {
+  return pts
+    .map(([x, y], i) => {
+      const p = worldToImagePixel(x, y);
+      return `${i === 0 ? 'M' : 'L'} ${p.px.toFixed(1)} ${p.py.toFixed(1)}`;
+    })
+    .join(' ');
+}
+
+function resolveMatchingPresetId(marker) {
+  if (!marker) return null;
+  if (marker.presetId && SIEGE_TARGET_PRESETS.some((p) => p.id === marker.presetId)) {
+    return marker.presetId;
+  }
+  const lvl = Number(marker.level);
+  if (!Number.isFinite(lvl)) return null;
+  if (marker.type === 'gate') {
+    const g = SIEGE_TARGET_PRESETS.find((p) => p.category === '관문' && p.level === lvl);
+    if (g) return g.id;
+  }
+  const c = SIEGE_TARGET_PRESETS.find((p) => p.level === lvl);
+  return c?.id ?? null;
+}
+
 export function SeasonMapPlanner({
   allianceName,
   baseTimeMs,
   roadPlan,
   onRoadPlanChange,
+  mapMarkers,
+  onMapMarkersChange,
   singleResult,
+  onApplyMarkerToSiege,
 }) {
   const viewportRef = useRef(null);
   const svgRef = useRef(null);
@@ -65,28 +125,63 @@ export function SeasonMapPlanner({
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [showGrid, setShowGrid] = useState(true);
-  const [showRegions, setShowRegions] = useState(true);
+  const [showTerrainRef, setShowTerrainRef] = useState(false);
+  const [visibleTypes, setVisibleTypes] = useState({
+    city: true,
+    gate: true,
+    keypoint: true,
+    pass: true,
+  });
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedMarkerId, setSelectedMarkerId] = useState(
+    () => mapMarkers[0]?.id ?? null
+  );
   const [hoverInfo, setHoverInfo] = useState(null);
   const [copiedNotice, setCopiedNotice] = useState(false);
+
+  // 신규 거점 기입 / 일괄 가져오기 상태
+  const [showMarkerPanel, setShowMarkerPanel] = useState(false);
+  const [showBatchImport, setShowBatchImport] = useState(false);
+  const [batchText, setBatchText] = useState('');
+  const [draftMarker, setDraftMarker] = useState({
+    name: '',
+    type: 'city',
+    level: '11',
+    x: 740,
+    y: 745,
+    note: '',
+  });
 
   const patchPlan = (next) => onRoadPlanChange({ ...roadPlan, ...next });
 
   const clampPan = (nextX, nextY, targetZoom) => {
     const vp = viewportRef.current;
     if (!vp || targetZoom <= 1) return { x: 0, y: 0 };
-    const maxOffsetX = (vp.clientWidth * (targetZoom - 1)) / 2 + 40;
-    const maxOffsetY = (vp.clientHeight * (targetZoom - 1)) / 2 + 40;
+    const maxOffsetX = (vp.clientWidth * (targetZoom - 1)) / 2 + 45;
+    const maxOffsetY = (vp.clientHeight * (targetZoom - 1)) / 2 + 45;
     return {
       x: Math.max(-maxOffsetX, Math.min(maxOffsetX, nextX)),
       y: Math.max(-maxOffsetY, Math.min(maxOffsetY, nextY)),
     };
   };
 
-  const applyZoom = (nextZoom) => {
+  const applyZoom = (nextZoom, centerWorld = null) => {
     const clamped = Math.max(1, Math.min(4, Number(nextZoom.toFixed(2))));
     setZoom(clamped);
-    setPan((prev) => clampPan(prev.x, prev.y, clamped));
+    if (centerWorld && vpWidthOk(viewportRef.current) && clamped > 1) {
+      const vp = viewportRef.current;
+      const px = worldToImagePixel(centerWorld.x, centerWorld.y);
+      const offsetX = (0.5 - px.normX) * vp.clientWidth * (clamped - 1);
+      const offsetY = (0.5 - px.normY) * vp.clientHeight * (clamped - 1);
+      setPan(clampPan(offsetX, offsetY, clamped));
+    } else {
+      setPan((prev) => clampPan(prev.x, prev.y, clamped));
+    }
   };
+
+  function vpWidthOk(vp) {
+    return Boolean(vp && vp.clientWidth > 0 && vp.clientHeight > 0);
+  }
 
   useEffect(() => {
     const el = viewportRef.current;
@@ -104,6 +199,11 @@ export function SeasonMapPlanner({
     return () => el.removeEventListener('wheel', onWheel);
   }, []);
 
+  const effectiveDepartureMs =
+    roadPlan.useLiveDeparture !== false
+      ? baseTimeMs
+      : Math.max(baseTimeMs, roadPlan.departureAtMs ?? baseTimeMs);
+
   const route = useMemo(
     () =>
       calculateRoadRoute({
@@ -115,11 +215,12 @@ export function SeasonMapPlanner({
         occupySecondsPerTile: roadPlan.occupySecondsPerTile,
         pacingMode: roadPlan.pacingMode,
         customSecondsPerTile: roadPlan.customSecondsPerTile,
+        nightPenaltyEnabled: roadPlan.nightPenaltyEnabled !== false,
         lanes: roadPlan.lanes,
-        baseTime: baseTimeMs,
+        baseTime: effectiveDepartureMs,
         targetReadyTime: singleResult?.targetTimeMs ?? null,
       }),
-    [roadPlan, baseTimeMs, singleResult?.targetTimeMs]
+    [roadPlan, effectiveDepartureMs, singleResult?.targetTimeMs]
   );
 
   const clientToWorld = (clientX, clientY) => {
@@ -183,6 +284,9 @@ export function SeasonMapPlanner({
       patchPlan({ start: pt });
     } else if (toolMode === 'waypoint') {
       patchPlan({ waypoints: [...(roadPlan.waypoints || []), pt] });
+    } else if (toolMode === 'add-marker') {
+      setShowMarkerPanel(true);
+      setDraftMarker((prev) => ({ ...prev, x: pt.x, y: pt.y }));
     } else {
       patchPlan({ end: pt });
     }
@@ -196,12 +300,105 @@ export function SeasonMapPlanner({
     });
   };
 
+  const handleAddMarker = (e) => {
+    e.preventDefault();
+    const x = clampMapCoord(draftMarker.x, 740);
+    const y = clampMapCoord(draftMarker.y, 745);
+    const lvlNum =
+      draftMarker.type === 'city' || draftMarker.type === 'gate'
+        ? Math.min(20, Math.max(1, Number(draftMarker.level) || 11))
+        : null;
+    const presetId =
+      draftMarker.type === 'gate' && lvlNum === 11
+        ? 'gate-11'
+        : draftMarker.type === 'city' && lvlNum
+        ? `city-${lvlNum}`
+        : null;
+
+    const created = {
+      id: `mk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: draftMarker.name.trim() || `새 ${MAP_MARKER_TYPES.find((t) => t.id === draftMarker.type)?.label || '거점'}`,
+      type: draftMarker.type,
+      level: lvlNum,
+      presetId,
+      region: findNearestW2Region(x, y).name,
+      x,
+      y,
+      owned: false,
+      note: draftMarker.note.trim(),
+      verified: false,
+    };
+
+    onMapMarkersChange([...mapMarkers, created]);
+    setSelectedMarkerId(created.id);
+    setDraftMarker((prev) => ({ ...prev, name: '', note: '' }));
+  };
+
+  const handleBatchImport = () => {
+    const imported = parseMapMarkersText(batchText);
+    if (imported.length === 0) return;
+    onMapMarkersChange([...mapMarkers, ...imported]);
+    setSelectedMarkerId(imported[0].id);
+    setBatchText('');
+    setShowBatchImport(false);
+  };
+
   const pixelPoints = useMemo(
     () => route.points.map((pt) => worldToImagePixel(pt.x, pt.y)),
     [route.points]
   );
 
   const polylineStr = pixelPoints.map((p) => `${p.px.toFixed(1)},${p.py.toFixed(1)}`).join(' ');
+
+  // 화면 픽셀 거리와 줌 배율에 맞춰 눈금 배지가 서로 겹치지 않도록 10/20/25/50/100/200 간격 자동 조절
+  const routeTickDots = useMemo(() => {
+    if (pixelPoints.length < 2 || route.rawTotalTiles <= 0) return [];
+    let totalPxLen = 0;
+    for (let i = 0; i < pixelPoints.length - 1; i += 1) {
+      totalPxLen += Math.hypot(
+        pixelPoints[i + 1].px - pixelPoints[i].px,
+        pixelPoints[i + 1].py - pixelPoints[i].py
+      );
+    }
+    const maxReadableTicks = Math.max(2, Math.floor((totalPxLen * zoom) / 34));
+    const candidates = [10, 20, 25, 50, 100, 200, 300];
+    const step =
+      candidates.find((s) => Math.floor((route.rawTotalTiles - 1) / s) <= maxReadableTicks) ?? 300;
+    return buildRouteTileTicks(route.points, step).map((tk) => ({
+      ...tk,
+      ...worldToImagePixel(tk.x, tk.y),
+    }));
+  }, [pixelPoints, route.points, route.rawTotalTiles, zoom]);
+
+  const terrainZonePolygons = useMemo(
+    () =>
+      W2_TERRAIN_ZONES.map((z) => ({
+        ...z,
+        svgPoints: pointsToSvgStr(z.points),
+        labelPx: worldToImagePixel(z.labelX, z.labelY),
+      })),
+    []
+  );
+
+  const riverPaths = useMemo(
+    () => W2_RIVERS.map((r) => ({ ...r, d: pointsToPathD(r.points) })),
+    []
+  );
+
+  const ridgePaths = useMemo(
+    () => W2_MOUNTAIN_RIDGES.map((r) => ({ ...r, d: pointsToPathD(r.points) })),
+    []
+  );
+
+  const trunkPaths = useMemo(
+    () => W2_TRUNK_ROADS.map((pts, idx) => ({ id: `road-${idx}`, d: pointsToPathD(pts) })),
+    []
+  );
+
+  const outerDiamondPoints = useMemo(
+    () => pointsToSvgStr([[1, 1500], [1500, 1500], [1500, 1], [1, 1]]),
+    []
+  );
 
   const gridLines = useMemo(() => {
     const lines = [];
@@ -216,6 +413,32 @@ export function SeasonMapPlanner({
     return lines;
   }, []);
 
+  const filteredMarkers = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return mapMarkers.filter((mk) => {
+      if (!visibleTypes[mk.type]) return false;
+      if (!q) return true;
+      return (
+        mk.name.toLowerCase().includes(q) ||
+        (mk.region || '').toLowerCase().includes(q) ||
+        `${mk.x},${mk.y}`.includes(q)
+      );
+    });
+  }, [mapMarkers, visibleTypes, searchQuery]);
+
+  const matchingRegions = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return [];
+    return W2_REGIONS.filter(
+      (r) => r.name.toLowerCase().includes(q) || r.stage.toLowerCase().includes(q)
+    );
+  }, [searchQuery]);
+
+  const selectedMarker = useMemo(
+    () => mapMarkers.find((m) => m.id === selectedMarkerId) ?? null,
+    [mapMarkers, selectedMarkerId]
+  );
+
   const roadSummaryText = useMemo(() => {
     const pathText = route.points.map((p) => `(${p.x},${p.y})`).join(' → ');
     const lines = [
@@ -225,8 +448,10 @@ export function SeasonMapPlanner({
       `• 남은 길작: ${route.remainingTiles.toLocaleString()}타일 (총 ${route.rawTotalTiles.toLocaleString()}칸 중 완료 ${route.completedTiles.toLocaleString()}칸${
         route.detourTiles > 0 ? ` · 우회 +${route.detourTiles}칸 포함` : ''
       })`,
-      `• 예상 소요: ${formatRoadDuration(route.totalDurationMs)} (1칸 ${route.secondsPerTile}초 · ${route.lanes}개 방면)`,
-      `• 도착 예정: ${formatDateTimeKST(route.estimatedFinishMs)}`,
+      `• 출발 → 도착: ${formatDateTimeKST(route.baseTimeMs)} → ${formatDateTimeKST(route.estimatedFinishMs)}`,
+      `• 예상 소요: ${formatRoadDuration(route.totalDurationMs)} (일반 ${route.secondsPerTile}초/칸${
+        route.nightPenaltyEnabled ? ` · 야간(02~09시) ${route.nightSecondsPerTile}초/칸` : ''
+      } · ${route.lanes}방면)`,
     ];
     if (route.hasTargetComparison) {
       lines.push(
@@ -255,22 +480,111 @@ export function SeasonMapPlanner({
 
   return (
     <div className="map-planner-grid">
-      {/* 좌측: W2 남군의 봉화 인터랙티브 지도 */}
+      {/* 좌측: W2 백지 전략 지도 */}
       <section className="card">
         <div className="card-header">
           <div>
             <h2 className="card-title">
               <MapIcon size={18} color="#e5a93c" />
-              W2 남군의 봉화 · 시즌 지도
-              <span className="badge badge-gold num">1~1,500 마름모 격자</span>
+              W2 남군의 봉화 · 백지 전략 지도
+              <span className="badge badge-gold num">1~1,500 백지 SVG</span>
             </h2>
             <p className="card-subtitle">
-              지도 위를 클릭해 출발·목표·우회 경유 좌표를 찍으세요. 마우스를 올리면 추정 인게임 좌표가 표시됩니다.
+              타 동맹 색칠과 개인 핀이 없는 순수 전략 지도입니다. 거점을 추가·클릭해 길작 경로와 공성 연동을 바로 확인하세요.
             </p>
           </div>
         </div>
 
-        {/* 지도 조작 툴바 */}
+        {/* 검색 & 레이어 필터 */}
+        <div className="map-search-row">
+          <div className="map-search-box">
+            <Search size={14} color="#94a3b8" />
+            <input
+              type="text"
+              placeholder="성지 · 관문 · 요충지 · 권역 검색..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+          </div>
+
+          <div className="chip-row">
+            {MAP_MARKER_TYPES.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                className={`chip ${visibleTypes[t.id] ? 'active' : ''}`}
+                onClick={() =>
+                  setVisibleTypes((prev) => ({ ...prev, [t.id]: !prev[t.id] }))
+                }
+              >
+                <span
+                  style={{
+                    display: 'inline-block',
+                    width: 7,
+                    height: 7,
+                    borderRadius: 999,
+                    background: t.color,
+                    marginRight: 5,
+                  }}
+                />
+                {t.label}
+              </button>
+            ))}
+            <button
+              type="button"
+              className={`chip ${showGrid ? 'active' : ''}`}
+              onClick={() => setShowGrid((prev) => !prev)}
+            >
+              300격자
+            </button>
+            <button
+              type="button"
+              className={`chip ${showTerrainRef ? 'active' : ''}`}
+              title="인게임 지형 참고 배경을 희미하게 겹쳐 보기"
+              onClick={() => setShowTerrainRef((prev) => !prev)}
+            >
+              <Layers size={12} style={{ verticalAlign: '-2px', marginRight: 4 }} />
+              지형 참고
+            </button>
+          </div>
+        </div>
+
+        {/* 검색 즉시 결과 드롭다운 */}
+        {searchQuery.trim() !== '' && (
+          <div className="map-search-results">
+            {matchingRegions.map((reg) => (
+              <button
+                key={`sr-reg-${reg.id}`}
+                type="button"
+                className="chip"
+                onClick={() => {
+                  applyZoom(Math.max(1.8, zoom), { x: reg.x, y: reg.y });
+                }}
+              >
+                권역: {reg.name} ({reg.x},{reg.y})
+              </button>
+            ))}
+            {filteredMarkers.map((mk) => (
+              <button
+                key={`sr-mk-${mk.id}`}
+                type="button"
+                className="chip active"
+                onClick={() => {
+                  setSelectedMarkerId(mk.id);
+                  applyZoom(Math.max(2, zoom), { x: mk.x, y: mk.y });
+                }}
+              >
+                {mk.level ? `${mk.level}렙 ` : ''}
+                {mk.name} ({mk.x},{mk.y})
+              </button>
+            ))}
+            {matchingRegions.length === 0 && filteredMarkers.length === 0 && (
+              <span className="muted-note">검색된 거점·권역이 없습니다. [거점 기입 (+)]로 추가해 보세요.</span>
+            )}
+          </div>
+        )}
+
+        {/* 클릭 도구 & 줌 바 */}
         <div className="map-toolbar">
           <div className="chip-row">
             {TOOL_MODES.map((mode) => (
@@ -278,7 +592,10 @@ export function SeasonMapPlanner({
                 key={mode.id}
                 type="button"
                 className={`chip ${toolMode === mode.id ? 'active' : ''}`}
-                onClick={() => setToolMode(mode.id)}
+                onClick={() => {
+                  setToolMode(mode.id);
+                  if (mode.id === 'add-marker') setShowMarkerPanel(true);
+                }}
               >
                 <span
                   style={{
@@ -295,61 +612,45 @@ export function SeasonMapPlanner({
             ))}
           </div>
 
-          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px' }}>
+          <div className="dtp-compact-bar">
             <button
               type="button"
-              className={`chip ${showGrid ? 'active' : ''}`}
-              onClick={() => setShowGrid((prev) => !prev)}
+              className="dtp-nudge"
+              title="축소"
+              disabled={zoom <= 1}
+              onClick={() => applyZoom(zoom - 0.5)}
             >
-              300격자
+              <Minus size={13} />
             </button>
+            <span className="muted-note num" style={{ minWidth: 42, textAlign: 'center' }}>
+              {Math.round(zoom * 100)}%
+            </span>
             <button
               type="button"
-              className={`chip ${showRegions ? 'active' : ''}`}
-              onClick={() => setShowRegions((prev) => !prev)}
+              className="dtp-nudge"
+              title="확대"
+              disabled={zoom >= 4}
+              onClick={() => applyZoom(zoom + 0.5)}
             >
-              권역 점
+              <Plus size={13} />
             </button>
-            <div className="dtp-compact-bar">
+            {zoom > 1 && (
               <button
                 type="button"
-                className="dtp-nudge"
-                title="축소"
-                disabled={zoom <= 1}
-                onClick={() => applyZoom(zoom - 0.5)}
+                className="btn btn-ghost btn-sm"
+                title="보기 초기화"
+                onClick={() => {
+                  setZoom(1);
+                  setPan({ x: 0, y: 0 });
+                }}
               >
-                <Minus size={13} />
+                <RotateCcw size={13} />
               </button>
-              <span className="muted-note num" style={{ minWidth: 42, textAlign: 'center' }}>
-                {Math.round(zoom * 100)}%
-              </span>
-              <button
-                type="button"
-                className="dtp-nudge"
-                title="확대"
-                disabled={zoom >= 4}
-                onClick={() => applyZoom(zoom + 0.5)}
-              >
-                <Plus size={13} />
-              </button>
-              {zoom > 1 && (
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  title="보기 초기화"
-                  onClick={() => {
-                    setZoom(1);
-                    setPan({ x: 0, y: 0 });
-                  }}
-                >
-                  <RotateCcw size={13} />
-                </button>
-              )}
-            </div>
+            )}
           </div>
         </div>
 
-        {/* 인터랙티브 지도 캔버스 */}
+        {/* SVG 백지 전략 지도 */}
         <div
           ref={viewportRef}
           className={`map-viewport ${zoom > 1 ? 'zoomed' : ''}`}
@@ -371,71 +672,249 @@ export function SeasonMapPlanner({
               ref={svgRef}
               viewBox={`0 0 ${W2_MAP_META.imageWidth} ${W2_MAP_META.imageHeight}`}
               className="map-svg"
-              aria-label="W2 남군의 봉화 전략 지도"
+              aria-label="W2 남군의 봉화 백지 전략 지도"
             >
-              <image
-                href={W2_MAP_META.imagePath}
-                x="0"
-                y="0"
-                width={W2_MAP_META.imageWidth}
-                height={W2_MAP_META.imageHeight}
+              <defs>
+                <clipPath id="w2-diamond-clip">
+                  <polygon points={outerDiamondPoints} />
+                </clipPath>
+                <linearGradient id="w2-blank-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor="#12211c" />
+                  <stop offset="50%" stopColor="#162820" />
+                  <stop offset="100%" stopColor="#111d1b" />
+                </linearGradient>
+              </defs>
+
+              {/* 마름모 월드 배경 (순수 백지 전술판) */}
+              <polygon
+                points={outerDiamondPoints}
+                fill="url(#w2-blank-bg)"
+                stroke="rgba(229, 169, 60, 0.55)"
+                strokeWidth={1.6 / zoom}
               />
 
-              {/* 300타일 격자선 */}
-              {showGrid && (
-                <g opacity="0.34" pointerEvents="none">
-                  {gridLines.map((line) => (
+              {/* 선택 시 인게임 지형 참고 레이어(기본 OFF) */}
+              {showTerrainRef && (
+                <image
+                  href={W2_MAP_META.imagePath}
+                  x="0"
+                  y="0"
+                  width={W2_MAP_META.imageWidth}
+                  height={W2_MAP_META.imageHeight}
+                  opacity="0.34"
+                  clipPath="url(#w2-diamond-clip)"
+                />
+              )}
+
+              {/* 클리핑된 벡터 지형 레이어 (권역, 산맥, 간선 도로, 강, 격자) */}
+              <g clipPath="url(#w2-diamond-clip)">
+                {/* 16개 권역 구획 */}
+                {terrainZonePolygons.map((z) => (
+                  <polygon
+                    key={z.id}
+                    points={z.svgPoints}
+                    fill={ZONE_FILL_BY_GROUP[z.group] || 'rgba(56, 98, 76, 0.14)'}
+                    stroke="rgba(203, 213, 225, 0.22)"
+                    strokeWidth={0.9 / Math.sqrt(zoom)}
+                    strokeDasharray="4 3"
+                  />
+                ))}
+
+                {/* 300타일 좌표 격자 */}
+                {showGrid &&
+                  gridLines.map((line) => (
                     <line
                       key={line.id}
                       x1={line.x1}
                       y1={line.y1}
                       x2={line.x2}
                       y2={line.y2}
-                      stroke="#fbd37d"
-                      strokeWidth={0.8 / zoom}
-                      strokeDasharray="3 3"
+                      stroke="rgba(251, 211, 125, 0.16)"
+                      strokeWidth={0.75 / zoom}
+                      strokeDasharray="2 3"
                     />
                   ))}
-                  {CORNER_BADGES.map((corner) => {
-                    const p = worldToImagePixel(corner.x, corner.y);
-                    return (
-                      <text
-                        key={corner.label}
-                        x={p.px + (corner.dx || 0)}
-                        y={p.py + (corner.dy || 0)}
-                        fill="#cbd5e1"
-                        fontSize={9.5 / Math.sqrt(zoom)}
-                        fontWeight="700"
-                        textAnchor={corner.anchor}
-                      >
-                        {corner.label}
-                      </text>
-                    );
-                  })}
-                </g>
-              )}
 
-              {/* 권역 빠른 점 */}
-              {showRegions &&
-                W2_REGIONS.map((region) => {
-                  const p = worldToImagePixel(region.x, region.y);
-                  const rSize = 2.4 / Math.sqrt(zoom);
+                {/* 주요 간선 관로 참고선 */}
+                {trunkPaths.map((road) => (
+                  <path
+                    key={road.id}
+                    d={road.d}
+                    fill="none"
+                    stroke="rgba(214, 198, 165, 0.24)"
+                    strokeWidth={2 / Math.sqrt(zoom)}
+                    strokeDasharray="2 2"
+                  />
+                ))}
+
+                {/* 주요 산맥 장애물 띠 */}
+                {ridgePaths.map((ridge) => (
+                  <path
+                    key={ridge.id}
+                    d={ridge.d}
+                    fill="none"
+                    stroke="rgba(120, 113, 108, 0.55)"
+                    strokeWidth={5.5 / Math.sqrt(zoom)}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                ))}
+
+                {/* 주요 강 수계 */}
+                {riverPaths.map((river) => (
+                  <g key={river.id}>
+                    <path
+                      d={river.d}
+                      fill="none"
+                      stroke="rgba(14, 116, 144, 0.45)"
+                      strokeWidth={(river.width + 2.2) / Math.sqrt(zoom)}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                    <path
+                      d={river.d}
+                      fill="none"
+                      stroke="#38bdf8"
+                      strokeWidth={river.width / Math.sqrt(zoom)}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      opacity="0.72"
+                    />
+                  </g>
+                ))}
+
+                {/* 권역명 라벨 */}
+                {terrainZonePolygons.map((z) => (
+                  <text
+                    key={`lbl-${z.id}`}
+                    x={z.labelPx.px}
+                    y={z.labelPx.py}
+                    fill="rgba(226, 232, 240, 0.62)"
+                    fontSize={11 / Math.sqrt(zoom)}
+                    fontWeight="800"
+                    textAnchor="middle"
+                    dominantBaseline="middle"
+                    pointerEvents="none"
+                  >
+                    {z.name}
+                  </text>
+                ))}
+              </g>
+
+              {/* 4개 끝점 좌표 표시 */}
+              {showGrid &&
+                CORNER_BADGES.map((corner) => {
+                  const p = worldToImagePixel(corner.x, corner.y);
                   return (
-                    <g key={region.id} className="map-region-node">
-                      <circle
-                        cx={p.px}
-                        cy={p.py}
-                        r={rSize}
-                        fill="rgba(255,255,255,0.16)"
-                        stroke="rgba(229,169,60,0.75)"
-                        strokeWidth={0.9 / zoom}
-                      />
-                      <title>{`${region.name} (${region.x}, ${region.y}) · ${region.stage}`}</title>
-                    </g>
+                    <text
+                      key={corner.label}
+                      x={p.px + (corner.dx || 0)}
+                      y={p.py + (corner.dy || 0)}
+                      fill="#94a3b8"
+                      fontSize={9 / Math.sqrt(zoom)}
+                      fontWeight="700"
+                      textAnchor={corner.anchor}
+                      pointerEvents="none"
+                    >
+                      {corner.label}
+                    </text>
                   );
                 })}
 
-              {/* 길작 경로 선 및 구간별 타일 수 배지 */}
+              {/* 등록된 성지·관문·요충지·부두 마커 */}
+              {filteredMarkers.map((mk) => {
+                const p = worldToImagePixel(mk.x, mk.y);
+                const meta = MAP_MARKER_TYPES.find((t) => t.id === mk.type) ?? MAP_MARKER_TYPES[0];
+                const isSelected = mk.id === selectedMarkerId;
+                const inv = 1 / Math.sqrt(zoom);
+                const size = (isSelected ? 7.2 : 5.6) * inv;
+                return (
+                  <g
+                    key={mk.id}
+                    style={{ cursor: 'pointer' }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onPointerUp={(e) => {
+                      e.stopPropagation();
+                      setSelectedMarkerId(mk.id);
+                    }}
+                  >
+                    {/* 우리 동맹 점령 링 또는 선택 하이라이트 */}
+                    {(mk.owned || isSelected) && (
+                      <circle
+                        cx={p.px}
+                        cy={p.py}
+                        r={size + 3.2 * inv}
+                        fill="none"
+                        stroke={mk.owned ? '#34d399' : '#ffffff'}
+                        strokeWidth={1.4 * inv}
+                        strokeDasharray={mk.owned ? undefined : '2 2'}
+                      />
+                    )}
+
+                    {/* 유형별 도형: 성지(마름모) / 관문(사각) / 요충지(육각-원) / 부두·산길(원) */}
+                    {mk.type === 'city' ? (
+                      <polygon
+                        points={`${p.px},${p.py - size} ${p.px + size},${p.py} ${p.px},${p.py + size} ${p.px - size},${p.py}`}
+                        fill="#1e1b18"
+                        stroke={meta.color}
+                        strokeWidth={1.6 * inv}
+                      />
+                    ) : mk.type === 'gate' ? (
+                      <rect
+                        x={p.px - size * 0.85}
+                        y={p.py - size * 0.85}
+                        width={size * 1.7}
+                        height={size * 1.7}
+                        rx={2 * inv}
+                        fill="#1e1633"
+                        stroke={meta.color}
+                        strokeWidth={1.6 * inv}
+                      />
+                    ) : (
+                      <circle
+                        cx={p.px}
+                        cy={p.py}
+                        r={size * 0.9}
+                        fill="#0f1e28"
+                        stroke={meta.color}
+                        strokeWidth={1.6 * inv}
+                      />
+                    )}
+
+                    <text
+                      x={p.px}
+                      y={p.py + 0.5 * inv}
+                      fill={meta.color}
+                      fontSize={7.2 * inv}
+                      fontWeight="900"
+                      textAnchor="middle"
+                      dominantBaseline="middle"
+                    >
+                      {mk.level ? String(mk.level) : meta.short}
+                    </text>
+
+                    {/* 마커 이름표 */}
+                    <text
+                      x={p.px}
+                      y={p.py + size + 7 * inv}
+                      fill={isSelected ? '#ffffff' : '#e2e8f0'}
+                      fontSize={8 * inv}
+                      fontWeight={isSelected ? '800' : '700'}
+                      textAnchor="middle"
+                      paintOrder="stroke"
+                      stroke="#090d14"
+                      strokeWidth={2.4 * inv}
+                    >
+                      {mk.name}
+                    </text>
+                    <title>{`${mk.name} (${mk.x}, ${mk.y}) · ${meta.label}${
+                      mk.level ? ` ${mk.level}렙` : ''
+                    }`}</title>
+                  </g>
+                );
+              })}
+
+              {/* 길작 경로 선 및 10칸 단위 눈금 마커 */}
               {pixelPoints.length >= 2 && (
                 <g pointerEvents="none">
                   <polyline
@@ -445,44 +924,41 @@ export function SeasonMapPlanner({
                     strokeWidth={4.2 / zoom}
                     strokeLinecap="round"
                     strokeLinejoin="round"
-                    opacity="0.7"
+                    opacity="0.75"
                   />
                   <polyline
                     points={polylineStr}
                     fill="none"
                     stroke="#fbd37d"
-                    strokeWidth={2.2 / zoom}
-                    strokeDasharray={`${5 / zoom} ${3.5 / zoom}`}
+                    strokeWidth={2 / zoom}
+                    strokeDasharray={`${4.5 / zoom} ${3 / zoom}`}
                     strokeLinecap="round"
                     strokeLinejoin="round"
                   />
 
-                  {route.segments.map((seg, idx) => {
-                    const a = pixelPoints[idx];
-                    const b = pixelPoints[idx + 1];
-                    const midX = (a.px + b.px) / 2;
-                    const midY = (a.py + b.py) / 2;
-                    const label = `${seg.tiles}칸`;
-                    const invScale = 1 / Math.sqrt(zoom);
-                    const pillW = Math.max(30, label.length * 6.5 + 10) * invScale;
-                    const pillH = 15 * invScale;
+                  {/* 10칸 간격 경로 눈금 */}
+                  {routeTickDots.map((tk) => {
+                    const inv = 1 / Math.sqrt(zoom);
+                    const label = String(tk.tileIndex);
+                    const rw = Math.max(15, label.length * 5.2 + 5) * inv;
+                    const rh = 11 * inv;
                     return (
-                      <g key={`seg-${seg.index}`}>
+                      <g key={`rtk-${tk.tileIndex}`}>
                         <rect
-                          x={midX - pillW / 2}
-                          y={midY - pillH / 2}
-                          width={pillW}
-                          height={pillH}
-                          rx={pillH / 2}
-                          fill="rgba(9, 13, 20, 0.88)"
+                          x={tk.px - rw / 2}
+                          y={tk.py - rh / 2}
+                          width={rw}
+                          height={rh}
+                          rx={rh / 2}
+                          fill="#111827"
                           stroke="#e5a93c"
-                          strokeWidth={1 / zoom}
+                          strokeWidth={0.9 * inv}
                         />
                         <text
-                          x={midX}
-                          y={midY + 0.5 * invScale}
-                          fill="#fbd37d"
-                          fontSize={9.5 * invScale}
+                          x={tk.px}
+                          y={tk.py + 0.5 * inv}
+                          fill="#fde68a"
+                          fontSize={7.2 * inv}
                           fontWeight="800"
                           textAnchor="middle"
                           dominantBaseline="middle"
@@ -497,22 +973,22 @@ export function SeasonMapPlanner({
 
               {/* 경유점 마커 */}
               {pixelPoints.slice(1, -1).map((p, idx) => {
-                const invScale = 1 / Math.sqrt(zoom);
+                const inv = 1 / Math.sqrt(zoom);
                 return (
                   <g key={`wp-${idx}`} pointerEvents="none">
                     <circle
                       cx={p.px}
                       cy={p.py}
-                      r={6.5 * invScale}
+                      r={6.2 * inv}
                       fill="#0c192c"
                       stroke="#38bdf8"
-                      strokeWidth={1.8 * invScale}
+                      strokeWidth={1.8 * inv}
                     />
                     <text
                       x={p.px}
-                      y={p.py + 0.5 * invScale}
+                      y={p.py + 0.5 * inv}
                       fill="#7dd3fc"
-                      fontSize={8.5 * invScale}
+                      fontSize={8 * inv}
                       fontWeight="800"
                       textAnchor="middle"
                       dominantBaseline="middle"
@@ -523,7 +999,7 @@ export function SeasonMapPlanner({
                 );
               })}
 
-              {/* 출발 마커 (S) */}
+              {/* 출발 마커 */}
               {pixelPoints[0] && (
                 <g pointerEvents="none">
                   <circle
@@ -538,7 +1014,7 @@ export function SeasonMapPlanner({
                     x={pixelPoints[0].px}
                     y={pixelPoints[0].py + 0.5 / Math.sqrt(zoom)}
                     fill="#ecfdf5"
-                    fontSize={9 / Math.sqrt(zoom)}
+                    fontSize={8.8 / Math.sqrt(zoom)}
                     fontWeight="800"
                     textAnchor="middle"
                     dominantBaseline="middle"
@@ -548,7 +1024,7 @@ export function SeasonMapPlanner({
                 </g>
               )}
 
-              {/* 목표 마커 (G) */}
+              {/* 목표 마커 */}
               {pixelPoints[pixelPoints.length - 1] && (
                 <g pointerEvents="none">
                   <circle
@@ -563,7 +1039,7 @@ export function SeasonMapPlanner({
                     x={pixelPoints[pixelPoints.length - 1].px}
                     y={pixelPoints[pixelPoints.length - 1].py + 0.5 / Math.sqrt(zoom)}
                     fill="#fffbeb"
-                    fontSize={9.5 / Math.sqrt(zoom)}
+                    fontSize={9 / Math.sqrt(zoom)}
                     fontWeight="800"
                     textAnchor="middle"
                     dominantBaseline="middle"
@@ -585,20 +1061,246 @@ export function SeasonMapPlanner({
             </span>
           ) : (
             <span>
-              마우스 휠·버튼으로 확대 후 클릭 | 출발 ({route.start.x},{route.start.y}) → 목표 ({route.end.x},{route.end.y})
+              거점 마커 클릭 또는 지도 위 클릭 | 출발 ({route.start.x},{route.start.y}) → 목표 ({route.end.x},{route.end.y})
             </span>
           )}
         </div>
 
-        <div className="alert-line info" style={{ marginTop: '12px' }}>
-          <span>
-            ※ 길작 타일은 <strong>8방향(3×3 대각선 포함) 최단 거리</strong> 기준이며, 지도 위{' '}
-            <strong>산·강·관문을 돌아가야 하는 구간</strong>은 <strong>[우회 경유점 추가]</strong>로 꺾이는 지점을 찍어 실제 경로에 맞춰 합산할 수 있습니다.
-          </span>
+        {/* 선택된 거점 상세 / 액션 카드 */}
+        {selectedMarker && (
+          <div className="marker-detail-card">
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '7px' }}>
+                <strong style={{ fontSize: '14.5px', color: '#f8fafc' }}>{selectedMarker.name}</strong>
+                <span className="badge badge-gold num">
+                  {MAP_MARKER_TYPES.find((t) => t.id === selectedMarker.type)?.label || '거점'}
+                  {selectedMarker.level ? ` Lv.${selectedMarker.level}` : ''}
+                </span>
+                <span className="badge badge-muted num">
+                  ({selectedMarker.x}, {selectedMarker.y}) · {selectedMarker.region || findNearestW2Region(selectedMarker.x, selectedMarker.y).name}
+                </span>
+                {selectedMarker.owned && (
+                  <span className="badge badge-emerald">우리 동맹 점령</span>
+                )}
+              </div>
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => patchPlan({ start: { x: selectedMarker.x, y: selectedMarker.y } })}
+                >
+                  출발로 설정
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-gold btn-sm"
+                  onClick={() => patchPlan({ end: { x: selectedMarker.x, y: selectedMarker.y } })}
+                >
+                  목표로 설정
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${selectedMarker.owned ? 'active' : ''}`}
+                  onClick={() =>
+                    onMapMarkersChange(
+                      mapMarkers.map((m) =>
+                        m.id === selectedMarker.id ? { ...m, owned: !m.owned } : m
+                      )
+                    )
+                  }
+                >
+                  <Flag size={13} />
+                  {selectedMarker.owned ? '점령 해제' : '아군 점령 표시'}
+                </button>
+                {onApplyMarkerToSiege && resolveMatchingPresetId(selectedMarker) && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() =>
+                      onApplyMarkerToSiege({
+                        presetId: resolveMatchingPresetId(selectedMarker),
+                        name: selectedMarker.name,
+                      })
+                    }
+                  >
+                    <Swords size={13} color="#e5a93c" />
+                    공성 계산기 적용
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-danger-ghost btn-sm"
+                  title="거점 삭제"
+                  onClick={() => {
+                    onMapMarkersChange(mapMarkers.filter((m) => m.id !== selectedMarker.id));
+                    setSelectedMarkerId(null);
+                  }}
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
+            </div>
+            {selectedMarker.note && (
+              <div className="muted-note" style={{ marginTop: 4 }}>
+                {selectedMarker.note}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* 거점 직접 기입 & 일괄 등록 드로어 */}
+        <div className="collapsible-bar" style={{ marginTop: '12px' }}>
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              padding: '9px 12px',
+              gap: '8px',
+            }}
+          >
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => setShowMarkerPanel((prev) => !prev)}
+            >
+              <MapPinPlus size={14} color="#a78bfa" />
+              지도에 성지·관문·요충지 직접 기입 ({mapMarkers.length}개 등록됨)
+            </button>
+            <div style={{ display: 'flex', gap: '6px' }}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => {
+                  setShowMarkerPanel(true);
+                  setShowBatchImport((prev) => !prev);
+                }}
+              >
+                <Upload size={13} /> 일괄 붙여넣기
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => onMapMarkersChange(W2_VERIFIED_MARKERS.map((m) => ({ ...m })))}
+              >
+                기본 거점 복원
+              </button>
+            </div>
+          </div>
+
+          {showMarkerPanel && (
+            <div className="collapsible-body">
+              <form onSubmit={handleAddMarker} className="marker-add-form">
+                <div className="form-grid-3" style={{ marginTop: '10px' }}>
+                  <div className="field">
+                    <label>거점 이름</label>
+                    <input
+                      type="text"
+                      className="input"
+                      placeholder="예: 이릉 / 파안산 / 남군 관문"
+                      value={draftMarker.name}
+                      onChange={(e) => setDraftMarker((p) => ({ ...p, name: e.target.value }))}
+                    />
+                  </div>
+                  <div className="field">
+                    <label>유형</label>
+                    <select
+                      className="select"
+                      value={draftMarker.type}
+                      onChange={(e) => setDraftMarker((p) => ({ ...p, type: e.target.value }))}
+                    >
+                      {MAP_MARKER_TYPES.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label>레벨 (성지·관문)</label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="20"
+                      className="input num"
+                      disabled={draftMarker.type !== 'city' && draftMarker.type !== 'gate'}
+                      value={draftMarker.level}
+                      onChange={(e) => setDraftMarker((p) => ({ ...p, level: e.target.value }))}
+                    />
+                  </div>
+                </div>
+
+                <div className="form-grid-3" style={{ marginTop: '8px' }}>
+                  <div className="field">
+                    <label>X 좌표</label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="1500"
+                      className="input num"
+                      value={draftMarker.x}
+                      onChange={(e) => setDraftMarker((p) => ({ ...p, x: e.target.value }))}
+                    />
+                  </div>
+                  <div className="field">
+                    <label>Y 좌표</label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="1500"
+                      className="input num"
+                      value={draftMarker.y}
+                      onChange={(e) => setDraftMarker((p) => ({ ...p, y: e.target.value }))}
+                    />
+                  </div>
+                  <div className="field" style={{ justifyContent: 'flex-end' }}>
+                    <button type="submit" className="btn btn-gold" style={{ width: '100%' }}>
+                      <Plus size={14} /> 지도에 거점 등록
+                    </button>
+                  </div>
+                </div>
+              </form>
+
+              {showBatchImport && (
+                <div style={{ marginTop: '12px', paddingTop: '10px', borderTop: '1px solid var(--border-subtle)' }}>
+                  <label className="muted-note" style={{ display: 'block', marginBottom: 6 }}>
+                    한 줄에 하나씩 입력: <code>이름, 성지/관문/요충지/부두, 레벨, X, Y</code>
+                  </label>
+                  <textarea
+                    rows={4}
+                    className="input"
+                    style={{ fontFamily: 'monospace', fontSize: '12.5px' }}
+                    placeholder={'이릉, 성지, 5, 245, 655\n파안산, 성지, 11, 140, 820\n강하 부두, 부두, , 310, 620'}
+                    value={batchText}
+                    onChange={(e) => setBatchText(e.target.value)}
+                  />
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: 8 }}>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setShowBatchImport(false)}
+                    >
+                      닫기
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-gold btn-sm"
+                      disabled={!batchText.trim()}
+                      onClick={handleBatchImport}
+                    >
+                      일괄 추가하기
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </section>
 
-      {/* 우측: 길작 남은 타일 & 완료 예상 시각 계산기 */}
+      {/* 우측: 길작 타일 · 야간 포함 완료 시각 계산기 */}
       <section className="card">
         <div className="card-header">
           <div>
@@ -607,7 +1309,7 @@ export function SeasonMapPlanner({
               길작 타일 · 완료 시각 계산기
             </h2>
             <p className="card-subtitle">
-              인게임 실측 기준(이동 {DEFAULT_ROAD_TIMING.moveSecondsPerTile}초 · 점령 3분)으로 남은 타일과 도착 시각을 산출합니다.
+              주간(이동 {roadPlan.moveSecondsPerTile}초+점령 {Math.round(roadPlan.occupySecondsPerTile / 60)}분) 및 야간(02:00~09:00 점령 3배)을 반영해 도착 시각을 계산합니다.
             </p>
           </div>
           <button type="button" className="btn btn-gold btn-sm" onClick={handleCopyRoadNotice}>
@@ -617,7 +1319,7 @@ export function SeasonMapPlanner({
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          {/* 출발 / 목표 좌표 직접 입력 */}
+          {/* 출발 / 목표 좌표 */}
           <div className="road-endpoint-box">
             <div className="road-endpoint-row">
               <div className="field" style={{ flex: 1 }}>
@@ -702,26 +1404,61 @@ export function SeasonMapPlanner({
                 </div>
               </div>
             </div>
+          </div>
 
-            {/* 주요 권역 빠른 지정 */}
-            <div className="field" style={{ marginTop: '10px' }}>
+          {/* 출발 날짜·시각 & 야간 패널티 설정 */}
+          <div className="form-grid-2">
+            <div className="field">
+              <label>
+                <span>길작 출발 시각</span>
+                <button
+                  type="button"
+                  className={`chip ${roadPlan.useLiveDeparture !== false ? 'active' : ''}`}
+                  onClick={() =>
+                    patchPlan({
+                      useLiveDeparture: true,
+                      departureAtMs: baseTimeMs,
+                    })
+                  }
+                >
+                  지금으로
+                </button>
+              </label>
+              <DateTimePicker
+                variant="popover"
+                showNudge={false}
+                minTimeMs={baseTimeMs}
+                valueMs={effectiveDepartureMs}
+                onChange={(ms) =>
+                  patchPlan({
+                    useLiveDeparture: false,
+                    departureAtMs: ms,
+                  })
+                }
+              />
+            </div>
+
+            <div className="field">
               <label>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                  <LocateFixed size={12} color="#e5a93c" /> 권역 기준점 빠르게 넣기 (현재 선택:{' '}
-                  {TOOL_MODES.find((m) => m.id === toolMode)?.label})
+                  <Moon size={13} color="#a78bfa" /> 야간 패널티 (02:00~09:00)
                 </span>
               </label>
-              <div className="chip-row">
-                {W2_REGIONS.map((reg) => (
-                  <button
-                    key={reg.id}
-                    type="button"
-                    className="chip"
-                    onClick={() => applyCoordinatePick({ x: reg.x, y: reg.y })}
-                  >
-                    {reg.name}
-                  </button>
-                ))}
+              <div className="toggle-group">
+                <button
+                  type="button"
+                  className={`toggle-option ${roadPlan.nightPenaltyEnabled !== false ? 'active' : ''}`}
+                  onClick={() => patchPlan({ nightPenaltyEnabled: true })}
+                >
+                  적용 (점령 ×3배)
+                </button>
+                <button
+                  type="button"
+                  className={`toggle-option ${roadPlan.nightPenaltyEnabled === false ? 'active-danger' : ''}`}
+                  onClick={() => patchPlan({ nightPenaltyEnabled: false })}
+                >
+                  미적용 (주간 동일)
+                </button>
               </div>
             </div>
           </div>
@@ -743,7 +1480,7 @@ export function SeasonMapPlanner({
             </label>
             {route.waypoints.length === 0 ? (
               <div className="muted-note">
-                직선으로 이어져 있습니다. 지도 위에서 [우회 경유점 추가] 선택 후 꺾이는 지점을 클릭하세요.
+                강·산을 돌아가는 경로라면 지도에서 [우회 경유점]을 선택해 꺾이는 지점을 클릭하세요.
               </div>
             ) : (
               <div className="chip-row">
@@ -779,7 +1516,7 @@ export function SeasonMapPlanner({
             )}
           </div>
 
-          {/* 길작 진행 방식 & 속도 설정 */}
+          {/* 길작 방식 & 속도 */}
           <div className="form-grid-2">
             <div className="field">
               <label>길작 진행 방식</label>
@@ -888,11 +1625,13 @@ export function SeasonMapPlanner({
 
             <div className="kpi-box">
               <div className="kpi-label">예상 소요 시간</div>
-              <div className="kpi-value" style={{ fontSize: '16.5px', color: 'var(--accent-emerald)' }}>
+              <div className="kpi-value" style={{ fontSize: '16px', color: 'var(--accent-emerald)' }}>
                 {formatRoadDuration(route.totalDurationMs)}
               </div>
               <div className="muted-note" style={{ fontSize: '11.5px', marginTop: 2 }}>
-                1칸당 {route.secondsPerTile}초 · {route.lanes}개 방면
+                {route.crossesNightWindow
+                  ? `주간 ${Math.round(route.normalTiles)}칸(${route.secondsPerTile}초) · 야간 ${Math.round(route.nightTiles)}칸(${route.nightSecondsPerTile}초)`
+                  : `주간 ${route.secondsPerTile}초/칸 · ${route.lanes}개 방면`}
               </div>
             </div>
 
@@ -902,7 +1641,9 @@ export function SeasonMapPlanner({
                 {formatDateTimeKST(route.estimatedFinishMs)}
               </div>
               <div className="muted-note" style={{ fontSize: '11.5px', marginTop: 2 }}>
-                4방향 기준 {route.manhattanTotalTiles.toLocaleString()}칸
+                {route.crossesNightWindow
+                  ? '02:00~09:00 야간 3배 구간 포함'
+                  : `4방향 기준 ${route.manhattanTotalTiles.toLocaleString()}칸`}
               </div>
             </div>
           </div>
