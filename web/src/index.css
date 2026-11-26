@@ -1071,3 +1071,93 @@ input[type='datetime-local']::-webkit-calendar-picker-indicator:hover {
   font-size: 12.5px;
   color: var(--text-muted);
 }
+
+/* Season Map & Road-Tile Planner */
+.map-planner-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+@media (max-width: 1020px) {
+  .map-planner-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.map-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.map-viewport {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 540 / 516;
+  border-radius: var(--radius-md);
+  background: radial-gradient(circle at center, rgba(30, 48, 42, 0.45), #090d14 78%);
+  border: 1px solid var(--border-subtle);
+  overflow: hidden;
+  cursor: crosshair;
+  user-select: none;
+  touch-action: none;
+}
+
+.map-viewport.zoomed {
+  cursor: grab;
+}
+
+.map-viewport.zoomed:active {
+  cursor: grabbing;
+}
+
+.map-stage {
+  width: 100%;
+  height: 100%;
+  transform-origin: center center;
+  transition: transform 0.06s ease-out;
+}
+
+.map-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.map-hud {
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.road-endpoint-box {
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+}
+
+.road-endpoint-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+@media (max-width: 600px) {
+  .road-endpoint-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

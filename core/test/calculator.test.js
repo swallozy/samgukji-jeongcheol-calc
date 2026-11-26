@@ -4,16 +4,22 @@ import {
   IRONWORKS_LEVELS,
   SEASON_META,
   SIEGE_TARGET_PRESETS,
+  W2_MAP_META,
   alignToTickGrid,
+  calculateRoadRoute,
   calculateSiegeCost,
   calculateSingleSiege,
   calculateStockAtTime,
   calculateTargetReach,
   computeAutoEtaSchedule,
+  findNearestW2Region,
+  formatRoadDuration,
+  imagePixelToWorld,
   resolveLiveAnchorStock,
   simulateTimeline,
   formatTimelineSummary,
   formatDuration,
+  worldToImagePixel,
 } from '../src/index.js';
 
 const BASE_TIME = Date.parse('2026-11-24T12:00:00+09:00');
@@ -505,4 +511,57 @@ test('discrete 5-minute tick forecast aligns stockAtTime, targetReach, singleSie
     gridOffsetMs: offsetMs,
   });
   assert.equal(singleAt15.canAffordAtTarget, true);
+});
+
+test('W2 diamond map coordinate projection and road-tile route ETA match verified map geometry', () => {
+  // 4개 꼭짓점 확인: L(1,1), T(1,1500), R(1500,1500), B(1500,1)
+  const left = worldToImagePixel(1, 1);
+  const right = worldToImagePixel(1500, 1500);
+  const top = worldToImagePixel(1, 1500);
+  const bottom = worldToImagePixel(1500, 1);
+
+  assert.ok(left.px < right.px && Math.abs(left.py - right.py) < 0.01);
+  assert.ok(top.py < bottom.py && Math.abs(top.px - bottom.px) < 0.01);
+
+  // 역변환 라운드트립: 의도 핀(243, 652) & (100, 100)
+  const yidu = worldToImagePixel(243, 652);
+  const roundtrip = imagePixelToWorld(yidu.px, yidu.py);
+  assert.equal(roundtrip.x, 243);
+  assert.equal(roundtrip.y, 652);
+  assert.equal(roundtrip.inBounds, true);
+  assert.equal(findNearestW2Region(750, 750).name, '남군');
+  assert.equal(W2_MAP_META.maxCoord, 1500);
+
+  // 순차 길작: 10칸(이동 8초 + 점령 3분 = 188초/칸) => 1880초 = 31분 20초
+  const route = calculateRoadRoute({
+    start: { x: 243, y: 652 },
+    end: { x: 253, y: 658 }, // max(|10|, |6|) = 10칸
+    pacingMode: 'sequential',
+    moveSecondsPerTile: 8,
+    occupySecondsPerTile: 180,
+    baseTime: BASE_TIME,
+    targetReadyTime: BASE_TIME + 45 * 60000,
+  });
+  assert.equal(route.remainingTiles, 10);
+  assert.equal(route.secondsPerTile, 188);
+  assert.equal(route.totalDurationMs, 1880 * 1000);
+  assert.equal(formatRoadDuration(route.totalDurationMs), '31분 20초');
+  assert.equal(route.canFinishBeforeTarget, true);
+
+  // 경유지(우회) + 완료 타일 차감 + 2방향 맞길작 테스트
+  const detour = calculateRoadRoute({
+    start: { x: 100, y: 100 },
+    waypoints: [{ x: 110, y: 100 }],
+    end: { x: 110, y: 115 }, // 10 + 15 = 25칸 (직선 15칸, 우회 +10칸)
+    completedTiles: 5, // 남은 타일 20칸
+    lanes: 2, // 2방향 동시 길작 -> 10칸 분량
+    pacingMode: 'march_only',
+    moveSecondsPerTile: 8,
+    baseTime: BASE_TIME,
+  });
+  assert.equal(detour.rawTotalTiles, 25);
+  assert.equal(detour.detourTiles, 10);
+  assert.equal(detour.remainingTiles, 20);
+  assert.equal(detour.effectiveTiles, 10);
+  assert.equal(formatRoadDuration(detour.totalDurationMs), '1분 20초');
 });

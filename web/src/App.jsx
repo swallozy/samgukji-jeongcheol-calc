@@ -5,6 +5,7 @@ import {
   CalendarRange,
   Check,
   Link2,
+  Map as MapIcon,
   RotateCcw,
   Shield,
 } from 'lucide-react';
@@ -15,6 +16,7 @@ import {
   calculateStockAtTime,
   calculateTargetReach,
   computeAutoEtaSchedule,
+  DEFAULT_ROAD_TIMING,
   findEarliestAffordableTime,
   LEVEL_BRACKET_PENALTIES,
   resolveLiveAnchorStock,
@@ -28,6 +30,7 @@ import { QuickCalculator } from './components/QuickCalculator.jsx';
 import { TimelinePlanner } from './components/TimelinePlanner.jsx';
 import { ShareSummaryCard } from './components/ShareSummaryCard.jsx';
 import { ReferenceModal } from './components/ReferenceModal.jsx';
+import { SeasonMapPlanner } from './components/SeasonMapPlanner.jsx';
 import { decodeShareState, encodeShareState } from './utils/shareLink.js';
 
 const STORAGE_KEY = 'samgukji-w2-jeongcheol-calc:v4';
@@ -95,6 +98,18 @@ function createInitialState(nowMs = Date.now()) {
         scheduledAt: roundedNow + 8 * 3600000,
       },
     ],
+    roadPlan: {
+      start: { x: 243, y: 652 },
+      waypoints: [],
+      end: { x: 750, y: 750 },
+      completedTiles: 0,
+      moveSecondsPerTile: DEFAULT_ROAD_TIMING.moveSecondsPerTile,
+      occupySecondsPerTile: DEFAULT_ROAD_TIMING.occupySecondsPerTile,
+      pacingMode: 'sequential',
+      customSecondsPerTile:
+        DEFAULT_ROAD_TIMING.moveSecondsPerTile + DEFAULT_ROAD_TIMING.occupySecondsPerTile,
+      lanes: 1,
+    },
   };
 }
 
@@ -188,6 +203,21 @@ function normalizeLoadedState(parsed, fresh) {
     singleTargetTimeMs,
     targetCheckTimeMs,
     rules: normalizedRules,
+    roadPlan: parsed.roadPlan
+      ? {
+          ...fresh.roadPlan,
+          ...parsed.roadPlan,
+          start: parsed.roadPlan.start
+            ? { ...fresh.roadPlan.start, ...parsed.roadPlan.start }
+            : fresh.roadPlan.start,
+          end: parsed.roadPlan.end
+            ? { ...fresh.roadPlan.end, ...parsed.roadPlan.end }
+            : fresh.roadPlan.end,
+          waypoints: Array.isArray(parsed.roadPlan.waypoints)
+            ? parsed.roadPlan.waypoints
+            : fresh.roadPlan.waypoints,
+        }
+      : fresh.roadPlan,
   };
 }
 
@@ -809,55 +839,77 @@ export function App() {
             <CalendarRange size={16} />
             연쇄 공성 타임라인 ({simulation.steps.length})
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={state.activeTab === 'map'}
+            className={`tab-btn ${state.activeTab === 'map' ? 'active' : ''}`}
+            onClick={() => updateState({ activeTab: 'map' })}
+          >
+            <MapIcon size={16} />
+            길작 · W2 시즌 지도
+          </button>
         </div>
       </div>
 
-      <main className="workspace-grid">
-        <div>
-          {state.activeTab === 'single' ? (
-            <QuickCalculator
-              baseTimeMs={effectiveBaseTimeMs}
-              cap={state.cap}
-              rules={state.rules}
-              target={state.singleTarget}
-              onTargetChange={(singleTarget) => updateState({ singleTarget })}
-              targetTimeMs={safeSingleTargetTimeMs}
-              onTargetTimeChange={(singleTargetTimeMs) =>
-                updateState({ singleTargetTimeMs: Math.max(effectiveBaseTimeMs, singleTargetTimeMs) })
-              }
-              result={singleResult}
-              onAddToTimeline={handleAddEvent}
-            />
-          ) : (
-            <TimelinePlanner
-              baseTimeMs={effectiveBaseTimeMs}
-              routeName={state.routeName}
-              onRouteNameChange={(routeName) => updateState({ routeName })}
-              events={state.events}
-              simulation={simulation}
-              rules={state.rules}
-              onAddEvent={handleAddEvent}
-              onUpdateEvent={handleUpdateEvent}
-              onMoveEvent={handleMoveEvent}
-              onRemoveEvent={handleRemoveEvent}
-              onAutoScheduleEta={handleAutoScheduleEta}
-              onLoadSample={handleLoadSample}
-              onClearAll={() => updateState({ events: [] })}
-            />
-          )}
+      {state.activeTab === 'map' ? (
+        <div style={{ marginTop: '16px' }}>
+          <SeasonMapPlanner
+            allianceName={state.allianceName}
+            baseTimeMs={effectiveBaseTimeMs}
+            roadPlan={state.roadPlan}
+            onRoadPlanChange={(roadPlan) => updateState({ roadPlan })}
+            singleResult={singleResult}
+          />
         </div>
+      ) : (
+        <main className="workspace-grid">
+          <div>
+            {state.activeTab === 'single' ? (
+              <QuickCalculator
+                baseTimeMs={effectiveBaseTimeMs}
+                cap={state.cap}
+                rules={state.rules}
+                target={state.singleTarget}
+                onTargetChange={(singleTarget) => updateState({ singleTarget })}
+                targetTimeMs={safeSingleTargetTimeMs}
+                onTargetTimeChange={(singleTargetTimeMs) =>
+                  updateState({ singleTargetTimeMs: Math.max(effectiveBaseTimeMs, singleTargetTimeMs) })
+                }
+                result={singleResult}
+                onAddToTimeline={handleAddEvent}
+              />
+            ) : (
+              <TimelinePlanner
+                baseTimeMs={effectiveBaseTimeMs}
+                routeName={state.routeName}
+                onRouteNameChange={(routeName) => updateState({ routeName })}
+                events={state.events}
+                simulation={simulation}
+                rules={state.rules}
+                onAddEvent={handleAddEvent}
+                onUpdateEvent={handleUpdateEvent}
+                onMoveEvent={handleMoveEvent}
+                onRemoveEvent={handleRemoveEvent}
+                onAutoScheduleEta={handleAutoScheduleEta}
+                onLoadSample={handleLoadSample}
+                onClearAll={() => updateState({ events: [] })}
+              />
+            )}
+          </div>
 
-        <ShareSummaryCard
-          activeTab={state.activeTab}
-          allianceName={state.allianceName}
-          routeName={state.routeName}
-          baseTimeMs={effectiveBaseTimeMs}
-          currentStock={effectiveCurrentStock}
-          cap={state.cap}
-          singleResult={singleResult}
-          simulation={simulation}
-        />
-      </main>
+          <ShareSummaryCard
+            activeTab={state.activeTab}
+            allianceName={state.allianceName}
+            routeName={state.routeName}
+            baseTimeMs={effectiveBaseTimeMs}
+            currentStock={effectiveCurrentStock}
+            cap={state.cap}
+            singleResult={singleResult}
+            simulation={simulation}
+          />
+        </main>
+      )}
 
       <ReferenceModal
         open={refOpen}

@@ -1,7 +1,12 @@
 /**
  * DB 없이 URL 쿼리 파라미터(?s=...)로 동맹 계산기 상태와 앵커 시각을 공유하기 위한 인코더/디코더
  */
-import { LEVEL_BRACKET_PENALTIES, SEASON_META, SIEGE_TARGET_PRESETS } from '@jeongcheol/core';
+import {
+  DEFAULT_ROAD_TIMING,
+  LEVEL_BRACKET_PENALTIES,
+  SEASON_META,
+  SIEGE_TARGET_PRESETS,
+} from '@jeongcheol/core';
 
 function presetsMatchDefault(presets) {
   if (!Array.isArray(presets) || presets.length !== SIEGE_TARGET_PRESETS.length) return false;
@@ -81,6 +86,21 @@ export function encodeShareState(state) {
     stt: state.singleTargetTimeMs,
     ev: state.events,
   };
+  if (state.roadPlan) {
+    compact.rp = {
+      s: [state.roadPlan.start?.x ?? 243, state.roadPlan.start?.y ?? 652],
+      e: [state.roadPlan.end?.x ?? 750, state.roadPlan.end?.y ?? 750],
+      w: Array.isArray(state.roadPlan.waypoints)
+        ? state.roadPlan.waypoints.map((pt) => [pt.x, pt.y])
+        : [],
+      c: state.roadPlan.completedTiles || 0,
+      m: state.roadPlan.moveSecondsPerTile ?? DEFAULT_ROAD_TIMING.moveSecondsPerTile,
+      o: state.roadPlan.occupySecondsPerTile ?? DEFAULT_ROAD_TIMING.occupySecondsPerTile,
+      pm: state.roadPlan.pacingMode || 'sequential',
+      cs: state.roadPlan.customSecondsPerTile ?? 188,
+      l: state.roadPlan.lanes || 1,
+    };
+  }
   if (
     state.tickIntervalMinutes !== undefined &&
     state.tickIntervalMinutes !== (SEASON_META.tickIntervalMinutes ?? 5)
@@ -100,6 +120,27 @@ export function decodeShareState(encoded) {
     const data = JSON.parse(json);
     if (!data || data.v !== 1) return null;
 
+    const roadPlan =
+      data.rp && typeof data.rp === 'object'
+        ? {
+            start: Array.isArray(data.rp.s)
+              ? { x: Number(data.rp.s[0]), y: Number(data.rp.s[1]) }
+              : undefined,
+            end: Array.isArray(data.rp.e)
+              ? { x: Number(data.rp.e[0]), y: Number(data.rp.e[1]) }
+              : undefined,
+            waypoints: Array.isArray(data.rp.w)
+              ? data.rp.w.map((pt) => ({ x: Number(pt[0]), y: Number(pt[1]) }))
+              : undefined,
+            completedTiles: data.rp.c,
+            moveSecondsPerTile: data.rp.m,
+            occupySecondsPerTile: data.rp.o,
+            pacingMode: data.rp.pm,
+            customSecondsPerTile: data.rp.cs,
+            lanes: data.rp.l,
+          }
+        : undefined;
+
     return {
       allianceName: data.an,
       routeName: data.rn,
@@ -117,6 +158,7 @@ export function decodeShareState(encoded) {
       singleTarget: data.st,
       singleTargetTimeMs: data.stt,
       events: Array.isArray(data.ev) ? data.ev : undefined,
+      roadPlan,
     };
   } catch {
     return null;
