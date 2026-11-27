@@ -272,7 +272,7 @@ export function SeasonMapPlanner({
         nightPenaltyEnabled: true,
         avoidTerrain: !mapLocked && roadPlan.autoTerrainAvoidance !== false,
         markers: mapMarkers,
-        lanes: roadPlan.lanes,
+        lanes: 1,
         baseTime: effectiveDepartureMs,
         targetReadyTime: singleResult?.targetTimeMs ?? null,
       }),
@@ -524,7 +524,7 @@ export function SeasonMapPlanner({
       `• 출발 → 도착: ${formatDateTimeKST(route.baseTimeMs)} → ${formatDateTimeKST(route.estimatedFinishMs)}`,
       `• 예상 소요: ${formatRoadDuration(route.totalDurationMs)} (일반 ${route.secondsPerTile}초/칸${
         route.nightPenaltyEnabled ? ` · 야간(02~09시) ${route.nightSecondsPerTile}초/칸` : ''
-      } · ${route.lanes}방면)`,
+      })`,
     ];
     if (route.hasTargetComparison) {
       lines.push(
@@ -1690,61 +1690,11 @@ export function SeasonMapPlanner({
             )}
           </div>
 
-          {/* 길작 속도 · 차감 · 방면 설정 */}
-          <div className="form-grid-2">
-            <div className="field">
-              <label>1칸 이동 (초)</label>
-              <input
-                type="number"
-                min="0"
-                className="input num"
-                disabled={roadPlan.pacingMode === 'custom' || roadPlan.pacingMode === 'relay'}
-                value={roadPlan.moveSecondsPerTile}
-                onChange={(e) =>
-                  patchPlan({ moveSecondsPerTile: Math.max(0, Number(e.target.value) || 0) })
-                }
-              />
-            </div>
-
-            <div className="field">
-              <label>1칸 점령 (초 · 3분=180)</label>
-              <input
-                type="number"
-                min="0"
-                className="input num"
-                disabled={roadPlan.pacingMode === 'custom' || roadPlan.pacingMode === 'march_only'}
-                value={roadPlan.occupySecondsPerTile}
-                onChange={(e) =>
-                  patchPlan({ occupySecondsPerTile: Math.max(0, Number(e.target.value) || 0) })
-                }
-              />
-            </div>
-          </div>
-
-          <div className="form-grid-2">
-            <div className="field">
-              <label>이미 개척 완료한 타일 수 (차감)</label>
-              <input
-                type="number"
-                min="0"
-                max={route.rawTotalTiles}
-                className="input num"
-                value={roadPlan.completedTiles || ''}
-                placeholder="0"
-                onChange={(e) =>
-                  patchPlan({
-                    completedTiles:
-                      e.target.value === '' ? 0 : Math.max(0, Math.floor(Number(e.target.value) || 0)),
-                  })
-                }
-              />
-            </div>
-
-            <div className="field">
-              <label>
-                {roadPlan.pacingMode === 'custom' ? '직접 시간 (초/칸)' : '동시 진행 방면 (조)'}
-              </label>
-              {roadPlan.pacingMode === 'custom' ? (
+          {/* 길작 속도 · 차감 설정 */}
+          {roadPlan.pacingMode === 'custom' ? (
+            <div className="form-grid-2">
+              <div className="field">
+                <label>직접 시간 (초/칸)</label>
                 <input
                   type="number"
                   min="0"
@@ -1754,20 +1704,75 @@ export function SeasonMapPlanner({
                     patchPlan({ customSecondsPerTile: Math.max(0, Number(e.target.value) || 0) })
                   }
                 />
-              ) : (
+              </div>
+
+              <div className="field">
+                <label>이미 판 타일 수 (차감)</label>
                 <input
                   type="number"
-                  min="1"
-                  max="10"
+                  min="0"
+                  max={route.rawTotalTiles}
                   className="input num"
-                  value={roadPlan.lanes}
+                  value={roadPlan.completedTiles || ''}
+                  placeholder="0"
                   onChange={(e) =>
-                    patchPlan({ lanes: Math.max(1, Math.floor(Number(e.target.value) || 1)) })
+                    patchPlan({
+                      completedTiles:
+                        e.target.value === '' ? 0 : Math.max(0, Math.floor(Number(e.target.value) || 0)),
+                    })
                   }
                 />
-              )}
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="form-grid-3">
+              <div className="field">
+                <label>1칸 이동 (초)</label>
+                <input
+                  type="number"
+                  min="0"
+                  className="input num"
+                  disabled={roadPlan.pacingMode === 'relay'}
+                  value={roadPlan.moveSecondsPerTile}
+                  onChange={(e) =>
+                    patchPlan({ moveSecondsPerTile: Math.max(0, Number(e.target.value) || 0) })
+                  }
+                />
+              </div>
+
+              <div className="field">
+                <label>1칸 점령 (초 · 3분=180)</label>
+                <input
+                  type="number"
+                  min="0"
+                  className="input num"
+                  disabled={roadPlan.pacingMode === 'march_only'}
+                  value={roadPlan.occupySecondsPerTile}
+                  onChange={(e) =>
+                    patchPlan({ occupySecondsPerTile: Math.max(0, Number(e.target.value) || 0) })
+                  }
+                />
+              </div>
+
+              <div className="field">
+                <label>이미 판 타일 수 (차감)</label>
+                <input
+                  type="number"
+                  min="0"
+                  max={route.rawTotalTiles}
+                  className="input num"
+                  value={roadPlan.completedTiles || ''}
+                  placeholder="0"
+                  onChange={(e) =>
+                    patchPlan({
+                      completedTiles:
+                        e.target.value === '' ? 0 : Math.max(0, Math.floor(Number(e.target.value) || 0)),
+                    })
+                  }
+                />
+              </div>
+            </div>
+          )}
 
           {/* 핵심 KPI 결과 */}
           <div className="kpi-grid num">
@@ -1790,7 +1795,7 @@ export function SeasonMapPlanner({
               <div className="muted-note" style={{ fontSize: '11.5px', marginTop: 2 }}>
                 {route.crossesNightWindow
                   ? `주간 ${Math.round(route.normalTiles)}칸(${route.secondsPerTile}초) · 야간 ${Math.round(route.nightTiles)}칸(${route.nightSecondsPerTile}초)`
-                  : `주간 ${route.secondsPerTile}초/칸 · ${route.lanes}개 방면`}
+                  : `주간 ${route.secondsPerTile}초/칸 기준`}
               </div>
             </div>
 
