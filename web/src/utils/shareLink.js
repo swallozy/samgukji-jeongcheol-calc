@@ -76,7 +76,7 @@ function fromBase64Url(str) {
 export function encodeShareState(state) {
   const compactRules = {
     connectionRuleActive: true,
-    allianceHasNoCities: state.rules?.allianceHasNoCities ?? false,
+    allianceHasNoCities: false,
   };
   if (state.rules?.presets && !presetsMatchDefault(state.rules.presets)) {
     compactRules.presets = state.rules.presets;

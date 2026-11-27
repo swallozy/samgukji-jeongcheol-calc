@@ -44,8 +44,6 @@ export function StatusPanel({
   maxHourlyRate = 160,
   cap,
   onCapChange,
-  allianceHasNoCities,
-  onAllianceHasNoCitiesChange,
   timeToCap,
   targetGoalAmount,
   onTargetGoalAmountChange,
@@ -315,7 +313,7 @@ export function StatusPanel({
         </div>
       </div>
 
-      {/* 접이식 성지 연결 규칙 바 */}
+      {/* 접이식 성지 연결 규칙 안내 바 (설명 전용) */}
       <div className="collapsible-bar">
         <button
           type="button"
@@ -327,39 +325,37 @@ export function StatusPanel({
             <ShieldAlert size={15} color="#e5a93c" />
             <strong style={{ fontSize: '13.5px' }}>성지 연결 규칙</strong>
             <span className="badge badge-gold">상시 적용</span>
-            <span className={`badge ${allianceHasNoCities ? 'badge-amber' : 'badge-muted'}`}>
-              {allianceHasNoCities ? '보유 성지 0개 (9렙↓ 기본만)' : '보유 성지 1개+'}
+            <span className="muted-note" style={{ margin: 0 }}>
+              관로 미연결 시 레벨별 거리 페널티 누적 · 타 진영 +50%
             </span>
           </div>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '12.5px', color: 'var(--text-secondary)' }}>
-            {rulesExpanded ? '접기' : '변경'}
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '12.5px', color: 'var(--text-secondary)', flexShrink: 0 }}>
+            {rulesExpanded ? '접기' : '규칙 보기'}
             {rulesExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
           </span>
         </button>
 
         {rulesExpanded && (
           <div className="collapsible-body">
-            <div className="field" style={{ marginTop: '12px' }}>
-              <label>동맹 성지 보유 상태 (규칙 3)</label>
-              <div className="toggle-group">
-                <button
-                  type="button"
-                  className={`toggle-option ${!allianceHasNoCities ? 'active' : ''}`}
-                  onClick={() => onAllianceHasNoCitiesChange(false)}
-                >
-                  보유 성지 1개 이상
-                </button>
-                <button
-                  type="button"
-                  className={`toggle-option ${allianceHasNoCities ? 'active-danger' : ''}`}
-                  onClick={() => onAllianceHasNoCitiesChange(true)}
-                >
-                  성지 0개 (9렙↓ 기본 소모만)
-                </button>
+            <div
+              style={{
+                marginTop: '12px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '6px',
+                fontSize: '12.5px',
+                lineHeight: 1.6,
+                color: 'var(--text-secondary)',
+              }}
+            >
+              <div>
+                • <strong style={{ color: 'var(--text-primary)' }}>관로 연결 여부</strong>: 아군 성지·관문과 인접 시 기본 정철만 소모하며, 미연결 시 목표 레벨 구간 단가(4~8렙 500 · 9~12렙 1,500 · 13~20렙 3,000) × 가로지른 성지 수가 누적됩니다.
               </div>
-              <div className="muted-note" style={{ marginTop: '8px' }}>
-                성지 연결 규칙(관로 미연결 시 거리 페널티 추가)은 상시 적용됩니다. 인접 공성은 각 목표에서{' '}
-                <strong>관로 연결 (인접)</strong>을 선택하세요.
+              <div>
+                • <strong style={{ color: 'var(--text-primary)' }}>동맹 성지 미보유</strong>: 동맹에 성지가 없을 때는 9레벨 이하 성지만 기본 수량으로 점령할 수 있습니다.
+              </div>
+              <div>
+                • <strong style={{ color: 'var(--text-primary)' }}>타 진영 시작 지역</strong>: 타 진영 시작 지역 성지 공격 시 공성 주둔지 정철 총량의 50%가 추가 소모됩니다. (각 공성 목표에서 개별 설정)
               </div>
             </div>
           </div>
