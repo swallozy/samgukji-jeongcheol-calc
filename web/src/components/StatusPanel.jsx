@@ -44,8 +44,6 @@ export function StatusPanel({
   maxHourlyRate = 160,
   cap,
   onCapChange,
-  connectionRuleActive,
-  onConnectionRuleActiveChange,
   allianceHasNoCities,
   onAllianceHasNoCitiesChange,
   timeToCap,
@@ -328,9 +326,7 @@ export function StatusPanel({
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
             <ShieldAlert size={15} color="#e5a93c" />
             <strong style={{ fontSize: '13.5px' }}>성지 연결 규칙</strong>
-            <span className={`badge ${connectionRuleActive ? 'badge-gold' : 'badge-muted'}`}>
-              {connectionRuleActive ? '적용 중' : '미적용'}
-            </span>
+            <span className="badge badge-gold">상시 적용</span>
             <span className={`badge ${allianceHasNoCities ? 'badge-amber' : 'badge-muted'}`}>
               {allianceHasNoCities ? '보유 성지 0개 (9렙↓ 기본만)' : '보유 성지 1개+'}
             </span>
@@ -343,45 +339,27 @@ export function StatusPanel({
 
         {rulesExpanded && (
           <div className="collapsible-body">
-            <div className="form-grid-2" style={{ marginTop: '12px' }}>
-              <div className="field">
-                <label>성지 연결 규칙</label>
-                <div className="toggle-group">
-                  <button
-                    type="button"
-                    className={`toggle-option ${connectionRuleActive ? 'active' : ''}`}
-                    onClick={() => onConnectionRuleActiveChange(true)}
-                  >
-                    적용 중 (관로 미연결 시 추가 소모)
-                  </button>
-                  <button
-                    type="button"
-                    className={`toggle-option ${!connectionRuleActive ? 'active' : ''}`}
-                    onClick={() => onConnectionRuleActiveChange(false)}
-                  >
-                    미적용 (거리 페널티 없음)
-                  </button>
-                </div>
+            <div className="field" style={{ marginTop: '12px' }}>
+              <label>동맹 성지 보유 상태 (규칙 3)</label>
+              <div className="toggle-group">
+                <button
+                  type="button"
+                  className={`toggle-option ${!allianceHasNoCities ? 'active' : ''}`}
+                  onClick={() => onAllianceHasNoCitiesChange(false)}
+                >
+                  보유 성지 1개 이상
+                </button>
+                <button
+                  type="button"
+                  className={`toggle-option ${allianceHasNoCities ? 'active-danger' : ''}`}
+                  onClick={() => onAllianceHasNoCitiesChange(true)}
+                >
+                  성지 0개 (9렙↓ 기본 소모만)
+                </button>
               </div>
-
-              <div className="field">
-                <label>동맹 성지 보유 상태 (규칙 3)</label>
-                <div className="toggle-group">
-                  <button
-                    type="button"
-                    className={`toggle-option ${!allianceHasNoCities ? 'active' : ''}`}
-                    onClick={() => onAllianceHasNoCitiesChange(false)}
-                  >
-                    보유 성지 1개 이상
-                  </button>
-                  <button
-                    type="button"
-                    className={`toggle-option ${allianceHasNoCities ? 'active-danger' : ''}`}
-                    onClick={() => onAllianceHasNoCitiesChange(true)}
-                  >
-                    성지 0개 (9렙↓ 기본 소모만)
-                  </button>
-                </div>
+              <div className="muted-note" style={{ marginTop: '8px' }}>
+                성지 연결 규칙(관로 미연결 시 거리 페널티 추가)은 상시 적용됩니다. 인접 공성은 각 목표에서{' '}
+                <strong>관로 연결 (인접)</strong>을 선택하세요.
               </div>
             </div>
           </div>

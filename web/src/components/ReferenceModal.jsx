@@ -101,7 +101,7 @@ export function ReferenceModal({ open, onClose, rules, onUpdateRules, onResetRul
               인게임 공식 [성지 연결 규칙 · 공성 주둔지 소모 기준]
             </strong>
             <div>
-              1. <strong>성지 연결 규칙</strong> 적용 시 성지 점령에 아군 성지·관문과의 관로 연결 상태가 반영됩니다.
+              1. <strong>성지 연결 규칙</strong>은 상시 적용되며, 성지 점령에 아군 성지·관문과의 관로 연결 상태가 반영됩니다.
             </div>
             <div>
               2. 아군 성지·관문과 <strong>관로</strong>로 연결되지 않으면 레벨별 단가가 적용되며, 여러 성지를 가로지르면{' '}

@@ -158,6 +158,7 @@ function normalizeLoadedState(parsed, fresh) {
     ? {
         ...fresh.rules,
         ...parsed.rules,
+        connectionRuleActive: true,
         presets: cleanedPresets && cleanedPresets.length > 0 ? cleanedPresets : fresh.rules.presets,
         brackets: cleanedBrackets,
       }
@@ -820,10 +821,6 @@ export function App() {
           maxHourlyRate={SEASON_META.maxHourlyRate}
           cap={state.cap}
           onCapChange={(cap) => updateWithSnapshot(() => ({ cap }))}
-          connectionRuleActive={state.rules.connectionRuleActive ?? true}
-          onConnectionRuleActiveChange={(connectionRuleActive) =>
-            updateRulesPatch({ connectionRuleActive })
-          }
           allianceHasNoCities={state.rules.allianceHasNoCities ?? false}
           onAllianceHasNoCitiesChange={(allianceHasNoCities) =>
             updateRulesPatch({ allianceHasNoCities })
