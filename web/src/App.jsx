@@ -5,8 +5,10 @@ import {
   CalendarRange,
   Check,
   Link2,
+  Lock,
   Map as MapIcon,
   RotateCcw,
+  Route,
   Shield,
 } from 'lucide-react';
 import {
@@ -888,8 +890,23 @@ export function App() {
             className={`tab-btn ${state.activeTab === 'map' ? 'active' : ''}`}
             onClick={() => updateState({ activeTab: 'map' })}
           >
-            <MapIcon size={16} />
-            길작 · W2 시즌 지도
+            <Route size={16} />
+            길작 · 도착 시간 계산
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-disabled="true"
+            disabled
+            className="tab-btn"
+            title="W2 시즌 지도는 전체 지형·거점 데이터 정비 후 열릴 예정입니다 (현재 미개발 잠금)"
+            style={{ opacity: 0.55, cursor: 'not-allowed' }}
+          >
+            <Lock size={14} />
+            W2 시즌 지도
+            <span className="badge badge-muted" style={{ fontSize: '10.5px', padding: '1px 6px' }}>
+              미개발
+            </span>
           </button>
         </div>
       </div>
@@ -897,6 +914,7 @@ export function App() {
       {state.activeTab === 'map' ? (
         <div style={{ marginTop: '16px' }}>
           <SeasonMapPlanner
+            mapLocked
             allianceName={state.allianceName}
             baseTimeMs={effectiveBaseTimeMs}
             roadPlan={state.roadPlan}

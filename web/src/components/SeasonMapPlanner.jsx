@@ -8,6 +8,7 @@ import {
   Copy,
   Flag,
   Layers,
+  Lock,
   Map as MapIcon,
   MapPin,
   MapPinPlus,
@@ -103,7 +104,54 @@ function resolveMatchingPresetId(marker) {
   return c?.id ?? null;
 }
 
+function CoordNumberInput({ value, onCommit, ariaLabel }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(String(value));
+
+  useEffect(() => {
+    if (!editing) {
+      setDraft(String(value));
+    }
+  }, [value, editing]);
+
+  return (
+    <input
+      type="number"
+      min="1"
+      max="1500"
+      aria-label={ariaLabel}
+      className="input num"
+      value={editing ? draft : value}
+      onFocus={(e) => {
+        setEditing(true);
+        setDraft(String(value));
+        e.target.select();
+      }}
+      onChange={(e) => {
+        const raw = e.target.value;
+        setDraft(raw);
+        if (raw.trim() === '') return;
+        const n = Number(raw);
+        if (Number.isFinite(n) && n >= 1 && n <= 1500) {
+          onCommit(Math.round(n));
+        }
+      }}
+      onBlur={() => {
+        setEditing(false);
+        if (draft.trim() === '') {
+          setDraft(String(value));
+          return;
+        }
+        const next = clampMapCoord(draft, value);
+        setDraft(String(next));
+        if (next !== value) onCommit(next);
+      }}
+    />
+  );
+}
+
 export function SeasonMapPlanner({
+  mapLocked = true,
   allianceName,
   baseTimeMs,
   roadPlan,
@@ -156,6 +204,7 @@ export function SeasonMapPlanner({
     y: 745,
     note: '',
   });
+  const [waypointDraft, setWaypointDraft] = useState({ x: '', y: '' });
 
   const patchPlan = (next) => onRoadPlanChange({ ...roadPlan, ...next });
 
@@ -221,13 +270,13 @@ export function SeasonMapPlanner({
         pacingMode: roadPlan.pacingMode,
         customSecondsPerTile: roadPlan.customSecondsPerTile,
         nightPenaltyEnabled: roadPlan.nightPenaltyEnabled !== false,
-        avoidTerrain: roadPlan.autoTerrainAvoidance !== false,
+        avoidTerrain: !mapLocked && roadPlan.autoTerrainAvoidance !== false,
         markers: mapMarkers,
         lanes: roadPlan.lanes,
         baseTime: effectiveDepartureMs,
         targetReadyTime: singleResult?.targetTimeMs ?? null,
       }),
-    [roadPlan, effectiveDepartureMs, singleResult?.targetTimeMs, mapMarkers]
+    [roadPlan, effectiveDepartureMs, singleResult?.targetTimeMs, mapMarkers, mapLocked]
   );
 
   const obstacleOverlayPoints = useMemo(() => {
@@ -502,10 +551,8 @@ export function SeasonMapPlanner({
     setTimeout(() => setCopiedNotice(false), 1800);
   };
 
-  return (
-    <div className="map-planner-grid">
-      {/* 좌측: W2 전략 지도 */}
-      <section className="card">
+  const mapSection = mapLocked ? null : (
+    <section className="card">
         <div className="card-header">
           <div>
             <h2 className="card-title">
@@ -1380,17 +1427,19 @@ export function SeasonMapPlanner({
           )}
         </div>
       </section>
+  );
 
-      {/* 우측: 길작 타일 · 야간 포함 완료 시각 계산기 */}
-      <section className="card">
+  const roadCalculatorCard = (
+    <section className="card">
         <div className="card-header">
           <div>
             <h2 className="card-title">
               <Route size={18} color="#e5a93c" />
-              길작 타일 · 완료 시각 계산기
+              {mapLocked ? '출발 · 도착 좌표 길작 도착 예상 시간 계산기' : '길작 타일 · 완료 시각 계산기'}
             </h2>
             <p className="card-subtitle">
-              주간(이동 {roadPlan.moveSecondsPerTile}초+점령 {Math.round(roadPlan.occupySecondsPerTile / 60)}분) 및 야간(02:00~09:00 점령 3배)을 반영해 도착 시각을 계산합니다.
+              출발·도착 좌표(1~1,500)와 주간(이동 {roadPlan.moveSecondsPerTile}초+점령{' '}
+              {Math.round(roadPlan.occupySecondsPerTile / 60)}분)·야간(02:00~09:00 점령 3배)을 반영해 도착 시각을 계산합니다.
             </p>
           </div>
           <button type="button" className="btn btn-gold btn-sm" onClick={handleCopyRoadNotice}>
@@ -1405,36 +1454,20 @@ export function SeasonMapPlanner({
             <div className="road-endpoint-row">
               <div className="field" style={{ flex: 1 }}>
                 <label>
-                  <span style={{ color: '#6ee7b7' }}>출발 좌표 (동맹 영토 끝)</span>
+                  <span style={{ color: '#6ee7b7' }}>출발 좌표 (시작 지점)</span>
                   <span className="muted-note">{route.startRegion.name} 부근</span>
                 </label>
                 <div className="input-row">
-                  <input
-                    type="number"
-                    min="1"
-                    max="1500"
-                    aria-label="출발 X좌표"
-                    className="input num"
+                  <CoordNumberInput
+                    ariaLabel="출발 X좌표"
                     value={roadPlan.start.x}
-                    onChange={(e) =>
-                      patchPlan({
-                        start: { ...roadPlan.start, x: clampMapCoord(e.target.value, roadPlan.start.x) },
-                      })
-                    }
+                    onCommit={(x) => patchPlan({ start: { ...roadPlan.start, x } })}
                   />
                   <span className="muted-note">,</span>
-                  <input
-                    type="number"
-                    min="1"
-                    max="1500"
-                    aria-label="출발 Y좌표"
-                    className="input num"
+                  <CoordNumberInput
+                    ariaLabel="출발 Y좌표"
                     value={roadPlan.start.y}
-                    onChange={(e) =>
-                      patchPlan({
-                        start: { ...roadPlan.start, y: clampMapCoord(e.target.value, roadPlan.start.y) },
-                      })
-                    }
+                    onCommit={(y) => patchPlan({ start: { ...roadPlan.start, y } })}
                   />
                 </div>
               </div>
@@ -1451,36 +1484,20 @@ export function SeasonMapPlanner({
 
               <div className="field" style={{ flex: 1 }}>
                 <label>
-                  <span style={{ color: '#fbd37d' }}>목표 좌표 (성지 · 요충지)</span>
+                  <span style={{ color: '#fbd37d' }}>도착 좌표 (목표 지점)</span>
                   <span className="muted-note">{route.endRegion.name} 부근</span>
                 </label>
                 <div className="input-row">
-                  <input
-                    type="number"
-                    min="1"
-                    max="1500"
-                    aria-label="목표 X좌표"
-                    className="input num"
+                  <CoordNumberInput
+                    ariaLabel="목표 X좌표"
                     value={roadPlan.end.x}
-                    onChange={(e) =>
-                      patchPlan({
-                        end: { ...roadPlan.end, x: clampMapCoord(e.target.value, roadPlan.end.x) },
-                      })
-                    }
+                    onCommit={(x) => patchPlan({ end: { ...roadPlan.end, x } })}
                   />
                   <span className="muted-note">,</span>
-                  <input
-                    type="number"
-                    min="1"
-                    max="1500"
-                    aria-label="목표 Y좌표"
-                    className="input num"
+                  <CoordNumberInput
+                    ariaLabel="목표 Y좌표"
                     value={roadPlan.end.y}
-                    onChange={(e) =>
-                      patchPlan({
-                        end: { ...roadPlan.end, y: clampMapCoord(e.target.value, roadPlan.end.y) },
-                      })
-                    }
+                    onCommit={(y) => patchPlan({ end: { ...roadPlan.end, y } })}
                   />
                 </div>
               </div>
@@ -1544,38 +1561,40 @@ export function SeasonMapPlanner({
             </div>
           </div>
 
-          {/* 경로 탐색 (산·강 자동 우회 vs 직선) */}
-          <div className="field">
-            <label>
-              <span>경로 탐색 방식 (산맥 · 강 우회)</span>
-              {route.avoidTerrain && route.autoDetourWaypoints?.length > 0 && (
-                <span className="badge badge-gold num">
-                  자동 우회 {route.autoDetourWaypoints.length}지점
-                </span>
-              )}
-            </label>
-            <div className="toggle-group">
-              <button
-                type="button"
-                className={`toggle-option ${roadPlan.autoTerrainAvoidance !== false ? 'active' : ''}`}
-                onClick={() => patchPlan({ autoTerrainAvoidance: true })}
-              >
-                산·강 자동 우회 (A*)
-              </button>
-              <button
-                type="button"
-                className={`toggle-option ${roadPlan.autoTerrainAvoidance === false ? 'active-danger' : ''}`}
-                onClick={() => patchPlan({ autoTerrainAvoidance: false })}
-              >
-                직선 + 수동 경유점만
-              </button>
+          {/* 경로 탐색 (지도 활성 시 산·강 자동 우회 vs 직선) */}
+          {!mapLocked && (
+            <div className="field">
+              <label>
+                <span>경로 탐색 방식 (산맥 · 강 우회)</span>
+                {route.avoidTerrain && route.autoDetourWaypoints?.length > 0 && (
+                  <span className="badge badge-gold num">
+                    자동 우회 {route.autoDetourWaypoints.length}지점
+                  </span>
+                )}
+              </label>
+              <div className="toggle-group">
+                <button
+                  type="button"
+                  className={`toggle-option ${roadPlan.autoTerrainAvoidance !== false ? 'active' : ''}`}
+                  onClick={() => patchPlan({ autoTerrainAvoidance: true })}
+                >
+                  산·강 자동 우회 (A*)
+                </button>
+                <button
+                  type="button"
+                  className={`toggle-option ${roadPlan.autoTerrainAvoidance === false ? 'active-danger' : ''}`}
+                  onClick={() => patchPlan({ autoTerrainAvoidance: false })}
+                >
+                  직선 + 수동 경유점만
+                </button>
+              </div>
             </div>
-          </div>
+          )}
 
-          {/* 우회 경유점 목록 */}
+          {/* 우회 경유점 목록 (선택 입력) */}
           <div className="field">
             <label>
-              <span>수동 우회 경유점 ({route.waypoints.length}개)</span>
+              <span>우회 경유 좌표 ({route.waypoints.length}개 · 선택)</span>
               {route.waypoints.length > 0 && (
                 <button
                   type="button"
@@ -1587,15 +1606,56 @@ export function SeasonMapPlanner({
                 </button>
               )}
             </label>
+            {mapLocked && (
+              <div className="input-row" style={{ marginBottom: route.waypoints.length > 0 ? 6 : 0 }}>
+                <input
+                  type="number"
+                  min="1"
+                  max="1500"
+                  placeholder="경유 X"
+                  aria-label="경유 X좌표"
+                  className="input num"
+                  value={waypointDraft.x}
+                  onChange={(e) => setWaypointDraft((p) => ({ ...p, x: e.target.value }))}
+                />
+                <span className="muted-note">,</span>
+                <input
+                  type="number"
+                  min="1"
+                  max="1500"
+                  placeholder="경유 Y"
+                  aria-label="경유 Y좌표"
+                  className="input num"
+                  value={waypointDraft.y}
+                  onChange={(e) => setWaypointDraft((p) => ({ ...p, y: e.target.value }))}
+                />
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{ whiteSpace: 'nowrap' }}
+                  disabled={!waypointDraft.x.trim() || !waypointDraft.y.trim()}
+                  onClick={() => {
+                    const nx = clampMapCoord(waypointDraft.x, roadPlan.start.x);
+                    const ny = clampMapCoord(waypointDraft.y, roadPlan.start.y);
+                    patchPlan({ waypoints: [...(roadPlan.waypoints || []), { x: nx, y: ny }] });
+                    setWaypointDraft({ x: '', y: '' });
+                  }}
+                >
+                  <Plus size={14} /> 경유점 추가
+                </button>
+              </div>
+            )}
             {route.waypoints.length === 0 ? (
               <div className="muted-note">
-                {route.avoidTerrain
-                  ? route.autoDetourWaypoints?.length > 0
-                    ? route.detourTiles > 0
-                      ? `추출된 산맥·강·부두 기준으로 자동 우회 중입니다 (직선 ${route.directTiles}타일 → 우회 ${route.rawTotalTiles}타일). 특정 길목을 꼭 지나려면 [우회 경유점]을 추가하세요.`
-                      : `추출된 산맥·강·부두 회피 경로가 자동 적용되었습니다 (대각선 우회로 최단 ${route.rawTotalTiles}타일과 동일). 특정 길목을 꼭 지나려면 [우회 경유점]을 추가하세요.`
-                    : '현재 구간은 산맥·강 우회 없이 최단 연결됩니다. 필요 시 지도에서 [우회 경유점]으로 경로를 직접 유도할 수 있습니다.'
-                  : '강·산을 돌아가는 경로라면 지도에서 [우회 경유점]을 선택해 꺾이는 지점을 클릭하세요.'}
+                {mapLocked
+                  ? '산·강을 돌아가야 할 때만 꺾이는 좌표를 추가하세요. 비워두면 출발→도착 8방향 최단 거리로 계산됩니다.'
+                  : route.avoidTerrain
+                    ? route.autoDetourWaypoints?.length > 0
+                      ? route.detourTiles > 0
+                        ? `추출된 산맥·강·부두 기준으로 자동 우회 중입니다 (직선 ${route.directTiles}타일 → 우회 ${route.rawTotalTiles}타일). 특정 길목을 꼭 지나려면 [우회 경유점]을 추가하세요.`
+                        : `추출된 산맥·강·부두 회피 경로가 자동 적용되었습니다 (대각선 우회로 최단 ${route.rawTotalTiles}타일과 동일). 특정 길목을 꼭 지나려면 [우회 경유점]을 추가하세요.`
+                      : '현재 구간은 산맥·강 우회 없이 최단 연결됩니다. 필요 시 지도에서 [우회 경유점]으로 경로를 직접 유도할 수 있습니다.'
+                    : '강·산을 돌아가는 경로라면 지도에서 [우회 경유점]을 선택해 꺾이는 지점을 클릭하세요.'}
               </div>
             ) : (
               <div className="chip-row">
@@ -1790,6 +1850,74 @@ export function SeasonMapPlanner({
           )}
         </div>
       </section>
+  );
+
+  if (mapLocked) {
+    return (
+      <div className="workspace-grid" style={{ marginTop: 0 }}>
+        <div>{roadCalculatorCard}</div>
+
+        <aside className="stack">
+          <section
+            className="card"
+            style={{
+              borderStyle: 'dashed',
+              borderColor: 'var(--border-subtle)',
+              background: 'rgba(15, 23, 42, 0.55)',
+            }}
+          >
+            <div className="card-header" style={{ marginBottom: '10px' }}>
+              <div>
+                <h2 className="card-title">
+                  <Lock size={17} color="#94a3b8" />
+                  W2 시즌 지도
+                  <span className="badge badge-muted">미개발 · 일시 잠금</span>
+                </h2>
+              </div>
+            </div>
+            <p className="muted-note" style={{ lineHeight: 1.65 }}>
+              전 시즌 성지·관문·부두·지형 데이터 정비가 완료될 때까지 시각적 지도 화면은 잠시 잠금
+              처리되었습니다. 왼쪽 계산기에서 <strong>출발 좌표 → 도착 좌표</strong>를 입력해
+              소요 시간과 도착 예상 시각만 바로 확인하실 수 있습니다.
+            </p>
+          </section>
+
+          <section className="card">
+            <div className="card-header" style={{ marginBottom: '10px' }}>
+              <h2 className="card-title" style={{ fontSize: '15px' }}>
+                <Compass size={16} color="#e5a93c" />
+                W2 좌표 · 길작 계산 기준
+              </h2>
+            </div>
+            <div className="stack" style={{ gap: '8px', fontSize: '13px', color: 'var(--text-secondary)' }}>
+              <div>
+                • <strong>거리 계산</strong>: 8방향 대각선 이동 포함 최단 타일(
+                <code>max(|ΔX|, |ΔY|)</code>)
+              </div>
+              <div>
+                • <strong>주간 기본 속도</strong>: 이동 <code>8초</code> + 점령{' '}
+                <code>3분(180초)</code> = <strong>188초/칸</strong>
+              </div>
+              <div>
+                • <strong>야간 패널티 (02:00~09:00 KST)</strong>: 점령 시간{' '}
+                <strong>×3배 (9분)</strong> 구간별 자동 합산
+              </div>
+              <div>
+                • <strong>W2 좌표 범위</strong>: <code>1 ~ 1,500</code> (서{' '}
+                <code>1,1</code> / 북 <code>1,1500</code> / 동 <code>1500,1500</code> / 남{' '}
+                <code>1500,1</code>)
+              </div>
+            </div>
+          </section>
+        </aside>
+      </div>
+    );
+  }
+
+  return (
+    <div className="map-planner-grid">
+      {mapSection}
+      {roadCalculatorCard}
     </div>
   );
 }
