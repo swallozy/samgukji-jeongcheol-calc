@@ -269,7 +269,7 @@ export function SeasonMapPlanner({
         occupySecondsPerTile: roadPlan.occupySecondsPerTile,
         pacingMode: roadPlan.pacingMode,
         customSecondsPerTile: roadPlan.customSecondsPerTile,
-        nightPenaltyEnabled: roadPlan.nightPenaltyEnabled !== false,
+        nightPenaltyEnabled: true,
         avoidTerrain: !mapLocked && roadPlan.autoTerrainAvoidance !== false,
         markers: mapMarkers,
         lanes: roadPlan.lanes,
@@ -1435,14 +1435,22 @@ export function SeasonMapPlanner({
           <div>
             <h2 className="card-title">
               <Route size={18} color="#e5a93c" />
-              {mapLocked ? '출발 · 도착 좌표 길작 도착 예상 시간 계산기' : '길작 타일 · 완료 시각 계산기'}
+              {mapLocked ? '길작 도착 예상 시간 계산기' : '길작 타일 · 완료 시각 계산기'}
+              <span className="badge badge-muted num" style={{ fontSize: '11px' }}>
+                <Moon size={11} color="#a78bfa" /> 02~09시 야간 ×3 자동
+              </span>
             </h2>
             <p className="card-subtitle">
-              출발·도착 좌표(1~1,500)와 주간(이동 {roadPlan.moveSecondsPerTile}초+점령{' '}
-              {Math.round(roadPlan.occupySecondsPerTile / 60)}분)·야간(02:00~09:00 점령 3배)을 반영해 도착 시각을 계산합니다.
+              주간(이동 {roadPlan.moveSecondsPerTile}초+점령{' '}
+              {Math.round(roadPlan.occupySecondsPerTile / 60)}분) 및 야간(02:00~09:00 점령 3배)을 자동 반영해 도착 시각을 계산합니다.
             </p>
           </div>
-          <button type="button" className="btn btn-gold btn-sm" onClick={handleCopyRoadNotice}>
+          <button
+            type="button"
+            className="btn btn-gold btn-sm"
+            style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+            onClick={handleCopyRoadNotice}
+          >
             {copiedNotice ? <Check size={14} /> : <Copy size={14} />}
             {copiedNotice ? '복사됨!' : '길작 브리핑 복사'}
           </button>
@@ -1504,7 +1512,7 @@ export function SeasonMapPlanner({
             </div>
           </div>
 
-          {/* 출발 날짜·시각 & 야간 패널티 설정 */}
+          {/* 출발 날짜·시각 & 길작 진행 방식 */}
           <div className="form-grid-2">
             <div className="field">
               <label>
@@ -1537,27 +1545,18 @@ export function SeasonMapPlanner({
             </div>
 
             <div className="field">
-              <label>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                  <Moon size={13} color="#a78bfa" /> 야간 패널티 (02:00~09:00)
-                </span>
-              </label>
-              <div className="toggle-group">
-                <button
-                  type="button"
-                  className={`toggle-option ${roadPlan.nightPenaltyEnabled !== false ? 'active' : ''}`}
-                  onClick={() => patchPlan({ nightPenaltyEnabled: true })}
-                >
-                  적용 (점령 ×3배)
-                </button>
-                <button
-                  type="button"
-                  className={`toggle-option ${roadPlan.nightPenaltyEnabled === false ? 'active-danger' : ''}`}
-                  onClick={() => patchPlan({ nightPenaltyEnabled: false })}
-                >
-                  미적용 (주간 동일)
-                </button>
-              </div>
+              <label>길작 진행 방식</label>
+              <select
+                className="select"
+                value={roadPlan.pacingMode}
+                onChange={(e) => patchPlan({ pacingMode: e.target.value })}
+              >
+                {ROAD_PACING_MODES.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 
@@ -1691,43 +1690,8 @@ export function SeasonMapPlanner({
             )}
           </div>
 
-          {/* 길작 방식 & 속도 */}
+          {/* 길작 속도 · 차감 · 방면 설정 */}
           <div className="form-grid-2">
-            <div className="field">
-              <label>길작 진행 방식</label>
-              <select
-                className="select"
-                value={roadPlan.pacingMode}
-                onChange={(e) => patchPlan({ pacingMode: e.target.value })}
-              >
-                {ROAD_PACING_MODES.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="field">
-              <label>이미 개척 완료한 타일 수 (차감)</label>
-              <input
-                type="number"
-                min="0"
-                max={route.rawTotalTiles}
-                className="input num"
-                value={roadPlan.completedTiles || ''}
-                placeholder="0"
-                onChange={(e) =>
-                  patchPlan({
-                    completedTiles:
-                      e.target.value === '' ? 0 : Math.max(0, Math.floor(Number(e.target.value) || 0)),
-                  })
-                }
-              />
-            </div>
-          </div>
-
-          <div className="form-grid-3">
             <div className="field">
               <label>1칸 이동 (초)</label>
               <input
@@ -1752,6 +1716,26 @@ export function SeasonMapPlanner({
                 value={roadPlan.occupySecondsPerTile}
                 onChange={(e) =>
                   patchPlan({ occupySecondsPerTile: Math.max(0, Number(e.target.value) || 0) })
+                }
+              />
+            </div>
+          </div>
+
+          <div className="form-grid-2">
+            <div className="field">
+              <label>이미 개척 완료한 타일 수 (차감)</label>
+              <input
+                type="number"
+                min="0"
+                max={route.rawTotalTiles}
+                className="input num"
+                value={roadPlan.completedTiles || ''}
+                placeholder="0"
+                onChange={(e) =>
+                  patchPlan({
+                    completedTiles:
+                      e.target.value === '' ? 0 : Math.max(0, Math.floor(Number(e.target.value) || 0)),
+                  })
                 }
               />
             </div>
@@ -1818,7 +1802,9 @@ export function SeasonMapPlanner({
               <div className="muted-note" style={{ fontSize: '11.5px', marginTop: 2 }}>
                 {route.crossesNightWindow
                   ? '02:00~09:00 야간 3배 구간 포함'
-                  : `4방향 기준 ${route.manhattanTotalTiles.toLocaleString()}칸`}
+                  : route.nightPenaltyEnabled
+                    ? '주간 구간 완료 (야간 미경유)'
+                    : '이동 전용 (야간 점령 패널티 없음)'}
               </div>
             </div>
           </div>
