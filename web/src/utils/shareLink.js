@@ -117,6 +117,7 @@ export function encodeShareState(state) {
       cs: state.roadPlan.customSecondsPerTile ?? 188,
       l: state.roadPlan.lanes || 1,
       np: state.roadPlan.nightPenaltyEnabled !== false,
+      ata: state.roadPlan.autoTerrainAvoidance !== false,
       uld: state.roadPlan.useLiveDeparture !== false,
       da: state.roadPlan.departureAtMs ?? null,
     };
@@ -170,6 +171,7 @@ export function decodeShareState(encoded) {
             customSecondsPerTile: data.rp.cs,
             lanes: data.rp.l,
             nightPenaltyEnabled: data.rp.np !== undefined ? Boolean(data.rp.np) : true,
+            autoTerrainAvoidance: data.rp.ata !== undefined ? Boolean(data.rp.ata) : true,
             useLiveDeparture: data.rp.uld !== undefined ? Boolean(data.rp.uld) : true,
             departureAtMs: data.rp.da ?? undefined,
           }

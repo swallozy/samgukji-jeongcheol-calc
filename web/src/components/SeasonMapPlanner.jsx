@@ -29,6 +29,7 @@ import {
   findNearestW2Region,
   formatDateTimeKST,
   formatRoadDuration,
+  getW2TerrainGrid,
   imagePixelToWorld,
   MAP_MARKER_TYPES,
   parseMapMarkersText,
@@ -39,6 +40,8 @@ import {
   W2_MOUNTAIN_RIDGES,
   W2_REGIONS,
   W2_RIVERS,
+  W2_TERRAIN_CELL_TILES,
+  W2_TERRAIN_GRID_SIZE,
   W2_TERRAIN_ZONES,
   W2_TRUNK_ROADS,
   W2_VERIFIED_MARKERS,
@@ -125,7 +128,9 @@ export function SeasonMapPlanner({
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [showGrid, setShowGrid] = useState(true);
-  const [showTerrainRef, setShowTerrainRef] = useState(false);
+  const [showTerrainRef, setShowTerrainRef] = useState(true);
+  const [showVectorOverlay, setShowVectorOverlay] = useState(false);
+  const [showObstacleMask, setShowObstacleMask] = useState(false);
   const [visibleTypes, setVisibleTypes] = useState({
     city: true,
     gate: true,
@@ -216,12 +221,31 @@ export function SeasonMapPlanner({
         pacingMode: roadPlan.pacingMode,
         customSecondsPerTile: roadPlan.customSecondsPerTile,
         nightPenaltyEnabled: roadPlan.nightPenaltyEnabled !== false,
+        avoidTerrain: roadPlan.autoTerrainAvoidance !== false,
+        markers: mapMarkers,
         lanes: roadPlan.lanes,
         baseTime: effectiveDepartureMs,
         targetReadyTime: singleResult?.targetTimeMs ?? null,
       }),
-    [roadPlan, effectiveDepartureMs, singleResult?.targetTimeMs]
+    [roadPlan, effectiveDepartureMs, singleResult?.targetTimeMs, mapMarkers]
   );
+
+  const obstacleOverlayPoints = useMemo(() => {
+    if (!showObstacleMask) return [];
+    const grid = getW2TerrainGrid();
+    const pts = [];
+    for (let gy = 0; gy < W2_TERRAIN_GRID_SIZE; gy += 1) {
+      for (let gx = 0; gx < W2_TERRAIN_GRID_SIZE; gx += 1) {
+        const val = grid[gy * W2_TERRAIN_GRID_SIZE + gx];
+        if (val === 0) continue;
+        const wx = gx * W2_TERRAIN_CELL_TILES + Math.floor(W2_TERRAIN_CELL_TILES / 2);
+        const wy = gy * W2_TERRAIN_CELL_TILES + Math.floor(W2_TERRAIN_CELL_TILES / 2);
+        const p = worldToImagePixel(wx, wy);
+        pts.push({ key: `${gx}-${gy}`, px: p.px, py: p.py, kind: val });
+      }
+    }
+    return pts;
+  }, [showObstacleMask]);
 
   const clientToWorld = (clientX, clientY) => {
     const svg = svgRef.current;
@@ -447,7 +471,7 @@ export function SeasonMapPlanner({
       `• 좌표: ${pathText}`,
       `• 남은 길작: ${route.remainingTiles.toLocaleString()}타일 (총 ${route.rawTotalTiles.toLocaleString()}칸 중 완료 ${route.completedTiles.toLocaleString()}칸${
         route.detourTiles > 0 ? ` · 우회 +${route.detourTiles}칸 포함` : ''
-      })`,
+      }${route.avoidTerrain ? ' · 산·강 자동우회' : ''})`,
       `• 출발 → 도착: ${formatDateTimeKST(route.baseTimeMs)} → ${formatDateTimeKST(route.estimatedFinishMs)}`,
       `• 예상 소요: ${formatRoadDuration(route.totalDurationMs)} (일반 ${route.secondsPerTile}초/칸${
         route.nightPenaltyEnabled ? ` · 야간(02~09시) ${route.nightSecondsPerTile}초/칸` : ''
@@ -480,17 +504,17 @@ export function SeasonMapPlanner({
 
   return (
     <div className="map-planner-grid">
-      {/* 좌측: W2 백지 전략 지도 */}
+      {/* 좌측: W2 전략 지도 */}
       <section className="card">
         <div className="card-header">
           <div>
             <h2 className="card-title">
               <MapIcon size={18} color="#e5a93c" />
-              W2 남군의 봉화 · 백지 전략 지도
-              <span className="badge badge-gold num">1~1,500 백지 SVG</span>
+              W2 남군의 봉화 · 전략 지도
+              <span className="badge badge-gold num">핀 제거 지형 · 1~1,500</span>
             </h2>
             <p className="card-subtitle">
-              타 동맹 색칠과 개인 핀이 없는 순수 전략 지도입니다. 거점을 추가·클릭해 길작 경로와 공성 연동을 바로 확인하세요.
+              동맹 색칠·지령 핀을 제거한 순수 지형 위에 서부 거점·부두·관문과 산·강 자동 우회 경로를 표시합니다.
             </p>
           </div>
         </div>
@@ -540,12 +564,30 @@ export function SeasonMapPlanner({
             <button
               type="button"
               className={`chip ${showTerrainRef ? 'active' : ''}`}
-              title="인게임 지형 참고 배경을 희미하게 겹쳐 보기"
+              title="핀·동맹색 제거 W2 지형 지도 배경 켜기/끄기"
               onClick={() => setShowTerrainRef((prev) => !prev)}
             >
               <Layers size={12} style={{ verticalAlign: '-2px', marginRight: 4 }} />
-              지형 참고
+              지형 지도
             </button>
+            <button
+              type="button"
+              className={`chip ${showObstacleMask ? 'active' : ''}`}
+              title="A* 우회 계산에 쓰이는 산맥·강 장애물 마스크 보기"
+              onClick={() => setShowObstacleMask((prev) => !prev)}
+            >
+              산·강 마스크
+            </button>
+            {showTerrainRef && (
+              <button
+                type="button"
+                className={`chip ${showVectorOverlay ? 'active' : ''}`}
+                title="벡터 권역·간선선 겹쳐 보기"
+                onClick={() => setShowVectorOverlay((prev) => !prev)}
+              >
+                벡터 보조
+              </button>
+            )}
           </div>
         </div>
 
@@ -693,7 +735,7 @@ export function SeasonMapPlanner({
                 strokeWidth={1.6 / zoom}
               />
 
-              {/* 선택 시 인게임 지형 참고 레이어(기본 OFF) */}
+              {/* 핀·동맹색 제거 W2 지형 지도 레이어 (기본 ON) */}
               {showTerrainRef && (
                 <image
                   href={W2_MAP_META.imagePath}
@@ -701,24 +743,89 @@ export function SeasonMapPlanner({
                   y="0"
                   width={W2_MAP_META.imageWidth}
                   height={W2_MAP_META.imageHeight}
-                  opacity="0.34"
+                  opacity="0.94"
                   clipPath="url(#w2-diamond-clip)"
                 />
               )}
 
-              {/* 클리핑된 벡터 지형 레이어 (권역, 산맥, 간선 도로, 강, 격자) */}
+              {/* 클리핑된 지형/격자/마스크 레이어 */}
               <g clipPath="url(#w2-diamond-clip)">
-                {/* 16개 권역 구획 */}
-                {terrainZonePolygons.map((z) => (
-                  <polygon
-                    key={z.id}
-                    points={z.svgPoints}
-                    fill={ZONE_FILL_BY_GROUP[z.group] || 'rgba(56, 98, 76, 0.14)'}
-                    stroke="rgba(203, 213, 225, 0.22)"
-                    strokeWidth={0.9 / Math.sqrt(zoom)}
-                    strokeDasharray="4 3"
-                  />
-                ))}
+                {/* 순수 벡터 모드이거나 벡터 보조 ON일 때 권역·도로·산·강 벡터 표시 */}
+                {(!showTerrainRef || showVectorOverlay) && (
+                  <>
+                    {terrainZonePolygons.map((z) => (
+                      <polygon
+                        key={z.id}
+                        points={z.svgPoints}
+                        fill={ZONE_FILL_BY_GROUP[z.group] || 'rgba(56, 98, 76, 0.14)'}
+                        stroke="rgba(203, 213, 225, 0.22)"
+                        strokeWidth={0.9 / Math.sqrt(zoom)}
+                        strokeDasharray="4 3"
+                      />
+                    ))}
+
+                    {trunkPaths.map((road) => (
+                      <path
+                        key={road.id}
+                        d={road.d}
+                        fill="none"
+                        stroke="rgba(214, 198, 165, 0.24)"
+                        strokeWidth={2 / Math.sqrt(zoom)}
+                        strokeDasharray="2 2"
+                      />
+                    ))}
+
+                    {ridgePaths.map((ridge) => (
+                      <path
+                        key={ridge.id}
+                        d={ridge.d}
+                        fill="none"
+                        stroke="rgba(120, 113, 108, 0.55)"
+                        strokeWidth={5.5 / Math.sqrt(zoom)}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    ))}
+
+                    {riverPaths.map((river) => (
+                      <g key={river.id}>
+                        <path
+                          d={river.d}
+                          fill="none"
+                          stroke="rgba(14, 116, 144, 0.45)"
+                          strokeWidth={(river.width + 2.2) / Math.sqrt(zoom)}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                        <path
+                          d={river.d}
+                          fill="none"
+                          stroke="#38bdf8"
+                          strokeWidth={river.width / Math.sqrt(zoom)}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          opacity="0.72"
+                        />
+                      </g>
+                    ))}
+
+                    {terrainZonePolygons.map((z) => (
+                      <text
+                        key={`lbl-${z.id}`}
+                        x={z.labelPx.px}
+                        y={z.labelPx.py}
+                        fill="rgba(226, 232, 240, 0.68)"
+                        fontSize={11 / Math.sqrt(zoom)}
+                        fontWeight="800"
+                        textAnchor="middle"
+                        dominantBaseline="middle"
+                        pointerEvents="none"
+                      >
+                        {z.name}
+                      </text>
+                    ))}
+                  </>
+                )}
 
                 {/* 300타일 좌표 격자 */}
                 {showGrid &&
@@ -729,76 +836,24 @@ export function SeasonMapPlanner({
                       y1={line.y1}
                       x2={line.x2}
                       y2={line.y2}
-                      stroke="rgba(251, 211, 125, 0.16)"
+                      stroke="rgba(251, 211, 125, 0.18)"
                       strokeWidth={0.75 / zoom}
                       strokeDasharray="2 3"
                     />
                   ))}
 
-                {/* 주요 간선 관로 참고선 */}
-                {trunkPaths.map((road) => (
-                  <path
-                    key={road.id}
-                    d={road.d}
-                    fill="none"
-                    stroke="rgba(214, 198, 165, 0.24)"
-                    strokeWidth={2 / Math.sqrt(zoom)}
-                    strokeDasharray="2 2"
-                  />
-                ))}
-
-                {/* 주요 산맥 장애물 띠 */}
-                {ridgePaths.map((ridge) => (
-                  <path
-                    key={ridge.id}
-                    d={ridge.d}
-                    fill="none"
-                    stroke="rgba(120, 113, 108, 0.55)"
-                    strokeWidth={5.5 / Math.sqrt(zoom)}
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                ))}
-
-                {/* 주요 강 수계 */}
-                {riverPaths.map((river) => (
-                  <g key={river.id}>
-                    <path
-                      d={river.d}
-                      fill="none"
-                      stroke="rgba(14, 116, 144, 0.45)"
-                      strokeWidth={(river.width + 2.2) / Math.sqrt(zoom)}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
+                {/* A* 산맥·강 장애물 추출 마스크 시각화 */}
+                {showObstacleMask &&
+                  obstacleOverlayPoints.map((pt) => (
+                    <circle
+                      key={`obs-${pt.key}`}
+                      cx={pt.px}
+                      cy={pt.py}
+                      r={1.15 / Math.sqrt(zoom)}
+                      fill={pt.kind === 2 ? 'rgba(56, 189, 248, 0.78)' : 'rgba(248, 113, 113, 0.78)'}
+                      pointerEvents="none"
                     />
-                    <path
-                      d={river.d}
-                      fill="none"
-                      stroke="#38bdf8"
-                      strokeWidth={river.width / Math.sqrt(zoom)}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      opacity="0.72"
-                    />
-                  </g>
-                ))}
-
-                {/* 권역명 라벨 */}
-                {terrainZonePolygons.map((z) => (
-                  <text
-                    key={`lbl-${z.id}`}
-                    x={z.labelPx.px}
-                    y={z.labelPx.py}
-                    fill="rgba(226, 232, 240, 0.62)"
-                    fontSize={11 / Math.sqrt(zoom)}
-                    fontWeight="800"
-                    textAnchor="middle"
-                    dominantBaseline="middle"
-                    pointerEvents="none"
-                  >
-                    {z.name}
-                  </text>
-                ))}
+                  ))}
               </g>
 
               {/* 4개 끝점 좌표 표시 */}
@@ -827,7 +882,12 @@ export function SeasonMapPlanner({
                 const meta = MAP_MARKER_TYPES.find((t) => t.id === mk.type) ?? MAP_MARKER_TYPES[0];
                 const isSelected = mk.id === selectedMarkerId;
                 const inv = 1 / Math.sqrt(zoom);
-                const size = (isSelected ? 7.2 : 5.6) * inv;
+                const size = (isSelected ? 6.6 : zoom >= 1.5 ? 5.2 : 4.2) * inv;
+                const showMarkerLabel =
+                  isSelected ||
+                  zoom >= 1.45 ||
+                  mk.type === 'gate' ||
+                  (mk.type === 'city' && Number(mk.level) >= 15);
                 return (
                   <g
                     key={mk.id}
@@ -885,7 +945,7 @@ export function SeasonMapPlanner({
                       x={p.px}
                       y={p.py + 0.5 * inv}
                       fill={meta.color}
-                      fontSize={7.2 * inv}
+                      fontSize={(zoom >= 1.5 || isSelected ? 7.0 : 5.8) * inv}
                       fontWeight="900"
                       textAnchor="middle"
                       dominantBaseline="middle"
@@ -893,20 +953,22 @@ export function SeasonMapPlanner({
                       {mk.level ? String(mk.level) : meta.short}
                     </text>
 
-                    {/* 마커 이름표 */}
-                    <text
-                      x={p.px}
-                      y={p.py + size + 7 * inv}
-                      fill={isSelected ? '#ffffff' : '#e2e8f0'}
-                      fontSize={8 * inv}
-                      fontWeight={isSelected ? '800' : '700'}
-                      textAnchor="middle"
-                      paintOrder="stroke"
-                      stroke="#090d14"
-                      strokeWidth={2.4 * inv}
-                    >
-                      {mk.name}
-                    </text>
+                    {/* 마커 이름표 (100% 전체 보기에서는 주요 거점·관문·선택 마커만 표시해 겹침 방지) */}
+                    {showMarkerLabel && (
+                      <text
+                        x={p.px}
+                        y={p.py + size + 7 * inv}
+                        fill={isSelected ? '#ffffff' : '#e2e8f0'}
+                        fontSize={7.6 * inv}
+                        fontWeight={isSelected ? '800' : '700'}
+                        textAnchor="middle"
+                        paintOrder="stroke"
+                        stroke="#090d14"
+                        strokeWidth={2.4 * inv}
+                      >
+                        {mk.name}
+                      </text>
+                    )}
                     <title>{`${mk.name} (${mk.x}, ${mk.y}) · ${meta.label}${
                       mk.level ? ` ${mk.level}렙` : ''
                     }`}</title>
@@ -971,8 +1033,27 @@ export function SeasonMapPlanner({
                 </g>
               )}
 
-              {/* 경유점 마커 */}
-              {pixelPoints.slice(1, -1).map((p, idx) => {
+              {/* 자동 산·강 우회 꺾임점 (A*) */}
+              {route.autoDetourWaypoints?.map((wp, idx) => {
+                const p = worldToImagePixel(wp.x, wp.y);
+                const inv = 1 / Math.sqrt(zoom);
+                return (
+                  <g key={`auto-wp-${idx}`} pointerEvents="none">
+                    <circle
+                      cx={p.px}
+                      cy={p.py}
+                      r={2.8 * inv}
+                      fill="#090d14"
+                      stroke="#fbbf24"
+                      strokeWidth={1.3 * inv}
+                    />
+                  </g>
+                );
+              })}
+
+              {/* 수동 우회 경유점 마커 */}
+              {route.waypoints.map((wp, idx) => {
+                const p = worldToImagePixel(wp.x, wp.y);
                 const inv = 1 / Math.sqrt(zoom);
                 return (
                   <g key={`wp-${idx}`} pointerEvents="none">
@@ -1463,10 +1544,38 @@ export function SeasonMapPlanner({
             </div>
           </div>
 
+          {/* 경로 탐색 (산·강 자동 우회 vs 직선) */}
+          <div className="field">
+            <label>
+              <span>경로 탐색 방식 (산맥 · 강 우회)</span>
+              {route.avoidTerrain && route.autoDetourWaypoints?.length > 0 && (
+                <span className="badge badge-gold num">
+                  자동 우회 {route.autoDetourWaypoints.length}지점
+                </span>
+              )}
+            </label>
+            <div className="toggle-group">
+              <button
+                type="button"
+                className={`toggle-option ${roadPlan.autoTerrainAvoidance !== false ? 'active' : ''}`}
+                onClick={() => patchPlan({ autoTerrainAvoidance: true })}
+              >
+                산·강 자동 우회 (A*)
+              </button>
+              <button
+                type="button"
+                className={`toggle-option ${roadPlan.autoTerrainAvoidance === false ? 'active-danger' : ''}`}
+                onClick={() => patchPlan({ autoTerrainAvoidance: false })}
+              >
+                직선 + 수동 경유점만
+              </button>
+            </div>
+          </div>
+
           {/* 우회 경유점 목록 */}
           <div className="field">
             <label>
-              <span>산 · 강 우회 경유점 ({route.waypoints.length}개)</span>
+              <span>수동 우회 경유점 ({route.waypoints.length}개)</span>
               {route.waypoints.length > 0 && (
                 <button
                   type="button"
@@ -1480,7 +1589,13 @@ export function SeasonMapPlanner({
             </label>
             {route.waypoints.length === 0 ? (
               <div className="muted-note">
-                강·산을 돌아가는 경로라면 지도에서 [우회 경유점]을 선택해 꺾이는 지점을 클릭하세요.
+                {route.avoidTerrain
+                  ? route.autoDetourWaypoints?.length > 0
+                    ? route.detourTiles > 0
+                      ? `추출된 산맥·강·부두 기준으로 자동 우회 중입니다 (직선 ${route.directTiles}타일 → 우회 ${route.rawTotalTiles}타일). 특정 길목을 꼭 지나려면 [우회 경유점]을 추가하세요.`
+                      : `추출된 산맥·강·부두 회피 경로가 자동 적용되었습니다 (대각선 우회로 최단 ${route.rawTotalTiles}타일과 동일). 특정 길목을 꼭 지나려면 [우회 경유점]을 추가하세요.`
+                    : '현재 구간은 산맥·강 우회 없이 최단 연결됩니다. 필요 시 지도에서 [우회 경유점]으로 경로를 직접 유도할 수 있습니다.'
+                  : '강·산을 돌아가는 경로라면 지도에서 [우회 경유점]을 선택해 꺾이는 지점을 클릭하세요.'}
               </div>
             ) : (
               <div className="chip-row">

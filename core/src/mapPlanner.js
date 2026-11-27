@@ -1,4 +1,10 @@
 import { clampNonNegative, toEpochMs } from './calculator.js';
+import {
+  getW2TerrainGrid,
+  W2_TERRAIN_CELL_TILES,
+  W2_TERRAIN_GRID_SIZE,
+} from './w2TerrainGrid.js';
+import { W2_VERIFIED_MARKERS } from './w2MapVectors.js';
 
 /**
  * 《삼국지: 천하결전》 W2 '남군의 봉화' 1500x1500 45도 회전 마름모 맵 메타데이터
@@ -312,6 +318,218 @@ export function simulateRoadDurationWithNight({
   };
 }
 
+function worldToTerrainCell(pt) {
+  const gx = Math.min(
+    W2_TERRAIN_GRID_SIZE - 1,
+    Math.max(0, Math.floor((clampMapCoord(pt.x) - 1) / W2_TERRAIN_CELL_TILES))
+  );
+  const gy = Math.min(
+    W2_TERRAIN_GRID_SIZE - 1,
+    Math.max(0, Math.floor((clampMapCoord(pt.y) - 1) / W2_TERRAIN_CELL_TILES))
+  );
+  return { gx, gy };
+}
+
+function terrainCellToWorld(gx, gy) {
+  return {
+    x: clampMapCoord(gx * W2_TERRAIN_CELL_TILES + Math.floor(W2_TERRAIN_CELL_TILES / 2)),
+    y: clampMapCoord(gy * W2_TERRAIN_CELL_TILES + Math.floor(W2_TERRAIN_CELL_TILES / 2)),
+  };
+}
+
+function pointToSegmentDistance(pt, a, b) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= 1e-6) return Math.hypot(pt.x - a.x, pt.y - a.y);
+  const t = Math.max(0, Math.min(1, ((pt.x - a.x) * dx + (pt.y - a.y) * dy) / lenSq));
+  return Math.hypot(pt.x - (a.x + t * dx), pt.y - (a.y + t * dy));
+}
+
+function simplifyPolylineRDP(pts, epsilon = 16) {
+  if (pts.length <= 2) return pts;
+  let maxDist = 0;
+  let maxIdx = 0;
+  const first = pts[0];
+  const last = pts[pts.length - 1];
+  for (let i = 1; i < pts.length - 1; i += 1) {
+    const d = pointToSegmentDistance(pts[i], first, last);
+    if (d > maxDist) {
+      maxDist = d;
+      maxIdx = i;
+    }
+  }
+  if (maxDist > epsilon) {
+    const left = simplifyPolylineRDP(pts.slice(0, maxIdx + 1), epsilon);
+    const right = simplifyPolylineRDP(pts.slice(maxIdx), epsilon);
+    return [...left.slice(0, -1), ...right];
+  }
+  return [first, last];
+}
+
+function buildTerrainCostMap(markers = W2_VERIFIED_MARKERS, ridgePenalty = 5.5, riverPenalty = 4.5) {
+  const size = W2_TERRAIN_GRID_SIZE;
+  const raw = getW2TerrainGrid();
+  const costs = new Float32Array(size * size);
+  for (let i = 0; i < costs.length; i += 1) {
+    costs[i] = raw[i] === 1 ? ridgePenalty : raw[i] === 2 ? riverPenalty : 1.0;
+  }
+  if (Array.isArray(markers)) {
+    for (const mk of markers) {
+      if (!mk || (mk.type !== 'gate' && mk.type !== 'pass' && mk.type !== 'keypoint')) continue;
+      const { gx, gy } = worldToTerrainCell(mk);
+      for (let dy = -1; dy <= 1; dy += 1) {
+        for (let dx = -1; dx <= 1; dx += 1) {
+          const nx = gx + dx;
+          const ny = gy + dy;
+          if (nx >= 0 && nx < size && ny >= 0 && ny < size) {
+            costs[ny * size + nx] = 1.0;
+          }
+        }
+      }
+    }
+  }
+  return costs;
+}
+
+/**
+ * 150x150 W2 산맥·강 비용 격자 위에서 A* 8방향 최단 우회 경유점을 탐색합니다.
+ */
+export function findTerrainDetourWaypoints({
+  start,
+  end,
+  markers = W2_VERIFIED_MARKERS,
+  ridgePenalty = 5.5,
+  riverPenalty = 4.5,
+  simplifyEpsilon = 16,
+} = {}) {
+  const safeStart = normalizeMapPoint(start, { x: 235, y: 582 });
+  const safeEnd = normalizeMapPoint(end, { x: 740, y: 745 });
+  const sCell = worldToTerrainCell(safeStart);
+  const eCell = worldToTerrainCell(safeEnd);
+  if (Math.max(Math.abs(eCell.gx - sCell.gx), Math.abs(eCell.gy - sCell.gy)) <= 2) {
+    return [];
+  }
+
+  const size = W2_TERRAIN_GRID_SIZE;
+  const costs = buildTerrainCostMap(markers, ridgePenalty, riverPenalty);
+  const startIdx = sCell.gy * size + sCell.gx;
+  const endIdx = eCell.gy * size + eCell.gx;
+  costs[startIdx] = 1.0;
+  costs[endIdx] = 1.0;
+
+  const totalNodes = size * size;
+  const gScore = new Float32Array(totalNodes);
+  gScore.fill(1e12);
+  const parent = new Int32Array(totalNodes);
+  parent.fill(-1);
+  const closed = new Uint8Array(totalNodes);
+
+  const heapIdx = [];
+  const heapF = [];
+  const pushHeap = (idx, f) => {
+    heapIdx.push(idx);
+    heapF.push(f);
+    let pos = heapIdx.length - 1;
+    while (pos > 0) {
+      const p = (pos - 1) >> 1;
+      if (heapF[p] <= heapF[pos]) break;
+      [heapIdx[p], heapIdx[pos]] = [heapIdx[pos], heapIdx[p]];
+      [heapF[p], heapF[pos]] = [heapF[pos], heapF[p]];
+      pos = p;
+    }
+  };
+  const popHeap = () => {
+    const top = heapIdx[0];
+    const lastIdx = heapIdx.pop();
+    const lastF = heapF.pop();
+    if (heapIdx.length > 0) {
+      heapIdx[0] = lastIdx;
+      heapF[0] = lastF;
+      let pos = 0;
+      const len = heapIdx.length;
+      while (true) {
+        let best = pos;
+        const l = pos * 2 + 1;
+        const r = l + 1;
+        if (l < len && heapF[l] < heapF[best]) best = l;
+        if (r < len && heapF[r] < heapF[best]) best = r;
+        if (best === pos) break;
+        [heapIdx[pos], heapIdx[best]] = [heapIdx[best], heapIdx[pos]];
+        [heapF[pos], heapF[best]] = [heapF[best], heapF[pos]];
+        pos = best;
+      }
+    }
+    return top;
+  };
+
+  const heuristic = (gx, gy) => Math.max(Math.abs(eCell.gx - gx), Math.abs(eCell.gy - gy));
+  gScore[startIdx] = 0;
+  pushHeap(startIdx, heuristic(sCell.gx, sCell.gy));
+
+  const vecDx = eCell.gx - sCell.gx;
+  const vecDy = eCell.gy - sCell.gy;
+
+  while (heapIdx.length > 0) {
+    const cur = popHeap();
+    if (cur === endIdx) break;
+    if (closed[cur]) continue;
+    closed[cur] = 1;
+
+    const cx = cur % size;
+    const cy = Math.floor(cur / size);
+    const curG = gScore[cur];
+
+    for (let dy = -1; dy <= 1; dy += 1) {
+      for (let dx = -1; dx <= 1; dx += 1) {
+        if (dx === 0 && dy === 0) continue;
+        const nx = cx + dx;
+        const ny = cy + dy;
+        if (nx < 0 || nx >= size || ny < 0 || ny >= size) continue;
+        const nIdx = ny * size + nx;
+        if (closed[nIdx]) continue;
+
+        let stepCost = costs[nIdx];
+        if (dx !== 0 && dy !== 0) {
+          const sideA = costs[cy * size + nx];
+          const sideB = costs[ny * size + cx];
+          if (sideA > 1.5 && sideB > 1.5) {
+            stepCost = Math.max(stepCost, Math.min(sideA, sideB));
+          }
+        }
+        const crossTie = Math.abs((nx - sCell.gx) * vecDy - vecDx * (ny - sCell.gy)) * 1e-5;
+        const tentativeG = curG + stepCost + (dx !== 0 && dy !== 0 ? 0.0002 : 0) + crossTie;
+
+        if (tentativeG < gScore[nIdx]) {
+          gScore[nIdx] = tentativeG;
+          parent[nIdx] = cur;
+          pushHeap(nIdx, tentativeG + heuristic(nx, ny));
+        }
+      }
+    }
+  }
+
+  if (parent[endIdx] === -1) return [];
+
+  const cellChain = [];
+  let cursor = endIdx;
+  while (cursor !== -1) {
+    cellChain.push(terrainCellToWorld(cursor % size, Math.floor(cursor / size)));
+    if (cursor === startIdx) break;
+    cursor = parent[cursor];
+  }
+  cellChain.reverse();
+  cellChain[0] = safeStart;
+  cellChain[cellChain.length - 1] = safeEnd;
+
+  const simplified = simplifyPolylineRDP(cellChain, simplifyEpsilon);
+  return simplified.slice(1, -1).filter((pt) => {
+    const dStart = Math.max(Math.abs(pt.x - safeStart.x), Math.abs(pt.y - safeStart.y));
+    const dEnd = Math.max(Math.abs(pt.x - safeEnd.x), Math.abs(pt.y - safeEnd.y));
+    return dStart >= 12 && dEnd >= 12;
+  });
+}
+
 /**
  * 출발점 → 경유지(산·강 우회) → 목표점까지 남은 길작 타일과 야간 포함 예상 완료 시각을 계산합니다.
  */
@@ -325,6 +543,8 @@ export function calculateRoadRoute({
   pacingMode = 'sequential',
   customSecondsPerTile = DEFAULT_ROAD_TIMING.moveSecondsPerTile + DEFAULT_ROAD_TIMING.occupySecondsPerTile,
   nightPenaltyEnabled = true,
+  avoidTerrain = false,
+  markers = W2_VERIFIED_MARKERS,
   lanes = 1,
   baseTime = Date.now(),
   targetReadyTime = null,
@@ -335,7 +555,27 @@ export function calculateRoadRoute({
     ? waypoints.map((wp) => normalizeMapPoint(wp, safeStart))
     : [];
 
-  const points = [safeStart, ...safeWaypoints, safeEnd];
+  const manualPoints = [safeStart, ...safeWaypoints, safeEnd];
+  const autoDetourWaypoints = [];
+  const points = [safeStart];
+
+  for (let i = 0; i < manualPoints.length - 1; i += 1) {
+    const segStart = manualPoints[i];
+    const segEnd = manualPoints[i + 1];
+    if (avoidTerrain) {
+      const detours = findTerrainDetourWaypoints({
+        start: segStart,
+        end: segEnd,
+        markers,
+      });
+      for (const dp of detours) {
+        autoDetourWaypoints.push(dp);
+        points.push(dp);
+      }
+    }
+    points.push(segEnd);
+  }
+
   const segments = [];
   let rawTotalTiles = 0;
   let manhattanTotalTiles = 0;
@@ -417,6 +657,8 @@ export function calculateRoadRoute({
     points,
     start: safeStart,
     waypoints: safeWaypoints,
+    autoDetourWaypoints,
+    avoidTerrain: Boolean(avoidTerrain),
     end: safeEnd,
     segments,
     directTiles: directDist.chebyshevTiles,

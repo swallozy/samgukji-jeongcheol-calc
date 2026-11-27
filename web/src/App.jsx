@@ -110,6 +110,7 @@ function createInitialState(nowMs = Date.now()) {
       customSecondsPerTile:
         DEFAULT_ROAD_TIMING.moveSecondsPerTile + DEFAULT_ROAD_TIMING.occupySecondsPerTile,
       nightPenaltyEnabled: true,
+      autoTerrainAvoidance: true,
       useLiveDeparture: true,
       departureAtMs: roundedNow,
       lanes: 1,
@@ -223,7 +224,20 @@ function normalizeLoadedState(parsed, fresh) {
             : fresh.roadPlan.waypoints,
         }
       : fresh.roadPlan,
-    mapMarkers: Array.isArray(parsed.mapMarkers) ? parsed.mapMarkers : fresh.mapMarkers,
+    mapMarkers: (() => {
+      if (!Array.isArray(parsed.mapMarkers)) return fresh.mapMarkers;
+      // 기존 v4 초기 5개 기본 마커만 있던 사용자는 신규 서부·부두·관문 검증 마커까지 자동 병합
+      const hasOnlyLegacyDefaults =
+        parsed.mapMarkers.length <= 5 &&
+        !parsed.mapMarkers.some((m) => m?.id === 'mk-wuling-wuyang') &&
+        parsed.mapMarkers.every((m) => String(m?.id || '').startsWith('mk-'));
+      if (!hasOnlyLegacyDefaults) return parsed.mapMarkers;
+      const byId = new Map(parsed.mapMarkers.map((m) => [m.id, m]));
+      return W2_VERIFIED_MARKERS.map((def) => {
+        const prev = byId.get(def.id);
+        return prev ? { ...def, owned: Boolean(prev.owned) } : { ...def };
+      });
+    })(),
   };
 }
 

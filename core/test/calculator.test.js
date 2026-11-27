@@ -635,4 +635,17 @@ test('W2 diamond map coordinate projection and road-tile route ETA match verifie
   assert.equal(detour.remainingTiles, 20);
   assert.equal(detour.effectiveTiles, 10);
   assert.equal(formatRoadDuration(detour.totalDurationMs), '1분 20초');
+
+  // 산·강 자동 우회(A*) 길찾기 검증: 의도 고시(235,582) -> 남군 중심(740,745)
+  const autoDetour = calculateRoadRoute({
+    start: { x: 235, y: 582 },
+    end: { x: 740, y: 745 },
+    avoidTerrain: true,
+    nightPenaltyEnabled: false,
+    baseTime: BASE_TIME,
+  });
+  assert.equal(autoDetour.avoidTerrain, true);
+  assert.ok(autoDetour.autoDetourWaypoints.length > 0);
+  assert.ok(autoDetour.rawTotalTiles >= autoDetour.directTiles);
+  assert.ok(autoDetour.points.length >= 3);
 });
