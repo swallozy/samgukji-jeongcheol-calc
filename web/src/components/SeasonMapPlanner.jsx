@@ -1849,14 +1849,7 @@ export function SeasonMapPlanner({
         <div>{roadCalculatorCard}</div>
 
         <aside className="stack">
-          <section
-            className="card"
-            style={{
-              borderStyle: 'dashed',
-              borderColor: 'var(--border-subtle)',
-              background: 'rgba(15, 23, 42, 0.55)',
-            }}
-          >
+          <section className="card card-locked">
             <div className="card-header" style={{ marginBottom: '10px' }}>
               <div>
                 <h2 className="card-title">
