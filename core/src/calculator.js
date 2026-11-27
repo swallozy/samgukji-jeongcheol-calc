@@ -1101,26 +1101,21 @@ export function formatDuration(ms) {
  */
 export function formatTimelineSummary(sim, { allianceName = '동맹', seasonName = SEASON_META.name } = {}) {
   const lines = [];
-  lines.push(`[${seasonName}] ${allianceName} 정철 공성 계획`);
+  lines.push(`📌 [${seasonName}] ${allianceName} 정철 공성 계획`);
+  lines.push('');
+  lines.push(`⏱️ 기준 시각: ${formatDateTimeKST(sim.baseTimeMs)}`);
   lines.push(
-    `• 기준(${formatDateTimeKST(sim.baseTimeMs)}): 보유 ${sim.currentStock.toLocaleString()} / 상한 ${sim.cap.toLocaleString()} · 생산 +${sim.effectiveStartRate}/시간`
+    `📦 현재 보유: ${sim.currentStock.toLocaleString()} / ${sim.cap.toLocaleString()} (+${sim.effectiveStartRate}/시간)`
   );
 
   if (sim.steps.length === 0) {
+    lines.push('');
     lines.push('• 등록된 공성 일정이 없습니다.');
     return lines.join('\n');
   }
 
   lines.push('');
   sim.steps.forEach((step, idx) => {
-    const statusTag = step.cost.blockedByNoCityRule
-      ? '🚫 무성지 9렙 제한 초과'
-      : step.exceedsCap
-      ? '❌ 상한 초과'
-      : step.affordable
-      ? '✅ 가능'
-      : `⚠️ ${step.deficit.toLocaleString()} 부족`;
-
     const tags = [];
     if (step.cost.penaltyExemptReason === 'no_city') {
       tags.push('성지 미보유 기본 소모');
@@ -1135,27 +1130,32 @@ export function formatTimelineSummary(sim, { allianceName = '동맹', seasonName
       tags.push(`타 진영 +50% (+${step.cost.enemySurcharge.toLocaleString()})`);
     }
 
-    lines.push(
-      `${idx + 1}. [${formatDateTimeKST(step.scheduledMs)}] ${step.cost.presetLabel} | 필요 ${step.cost.totalCost.toLocaleString()} (${tags.join(', ')}) → ${statusTag}`
-    );
+    const statusDetail = step.cost.blockedByNoCityRule
+      ? '🚫 무성지 9렙 이하만 가능'
+      : step.exceedsCap
+      ? '❌ 보유 상한 초과'
+      : step.affordable
+      ? `✅ 가능 (보유 ${step.availableBeforeSpend.toLocaleString()} → 잔여 ${step.afterSpend.toLocaleString()}${
+          step.overflowOnLeg > 0 ? ` · 상한 손실 -${step.overflowOnLeg.toLocaleString()}` : ''
+        })`
+      : `⚠️ ${step.deficit.toLocaleString()} 부족 (예상 ${step.availableBeforeSpend.toLocaleString()}${
+          step.earliest?.timeMs ? ` · 최소 ${formatDateTimeKST(step.earliest.timeMs)} 가능` : ''
+        })`;
 
-    if (step.affordable) {
-      lines.push(
-        `   └ 예상 보유 ${step.availableBeforeSpend.toLocaleString()} → 소모 후 잔여 ${step.afterSpend.toLocaleString()}` +
-          (step.overflowOnLeg > 0 ? ` (상한 손실 -${step.overflowOnLeg.toLocaleString()})` : '')
-      );
-    } else if (step.earliest?.timeMs) {
-      lines.push(
-        `   └ 현재 예상 ${step.availableBeforeSpend.toLocaleString()} (최소 ${formatDateTimeKST(step.earliest.timeMs)}부터 가능)`
-      );
+    lines.push(`[${idx + 1}] ${formatDateTimeKST(step.scheduledMs)} · ${step.cost.presetLabel}`);
+    lines.push(`    • 필요: ${step.cost.totalCost.toLocaleString()} (${tags.join(' · ')})`);
+    lines.push(`    • 상태: ${statusDetail}`);
+    if (idx < sim.steps.length - 1) {
+      lines.push('');
     }
   });
 
   lines.push('');
+  lines.push('──────────────');
   lines.push(
-    `• 총 소모: ${sim.summary.totalCost.toLocaleString()} | 최종 잔여: ${sim.summary.finalStock.toLocaleString()}` +
+    `📊 총 소모 ${sim.summary.totalCost.toLocaleString()} · 최종 잔여 ${sim.summary.finalStock.toLocaleString()}` +
       (sim.summary.totalOverflow > 0
-        ? ` | 상한 손실 총 ${sim.summary.totalOverflow.toLocaleString()}`
+        ? ` · 상한 손실 ${sim.summary.totalOverflow.toLocaleString()}`
         : '')
   );
 

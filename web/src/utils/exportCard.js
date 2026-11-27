@@ -1,127 +1,35 @@
 import { formatDateTimeKST, formatDuration, SEASON_META } from '@jeongcheol/core';
 
-export const CARD_THEMES = [
-  { id: 'obsidian', label: '흑철 골드' },
-  { id: 'navy', label: '청룡 네이비' },
-  { id: 'crimson', label: '적벽 크림슨' },
-  { id: 'clean', label: '모던 화이트' },
-];
-
-const THEMES = {
-  obsidian: {
-    bg: '#090d14',
-    cardBg: '#111827',
-    headerBg: '#172033',
-    rowAltBg: 'rgba(255, 255, 255, 0.025)',
-    border: 'rgba(229, 169, 60, 0.45)',
-    innerDivider: 'rgba(148, 163, 184, 0.16)',
-    badgeBg: 'rgba(229, 169, 60, 0.16)',
-    badgeBorder: 'rgba(229, 169, 60, 0.5)',
-    badgeText: '#f5c66b',
-    indexBg: '#e5a93c',
-    indexText: '#0f172a',
-    title: '#f8fafc',
-    text: '#f1f5f9',
-    muted: '#94a3b8',
-    cost: '#f5c66b',
-    okBg: 'rgba(52, 211, 153, 0.14)',
-    okText: '#34d399',
-    warnBg: 'rgba(251, 191, 36, 0.15)',
-    warnText: '#fbbf24',
-    dangerBg: 'rgba(239, 68, 68, 0.16)',
-    dangerText: '#f87171',
-    enemyBg: 'rgba(56, 189, 248, 0.15)',
-    enemyText: '#7dd3fc',
-    mutedPillBg: 'rgba(148, 163, 184, 0.16)',
-    mutedPillText: '#cbd5e1',
-    accentLine: '#e5a93c',
-  },
-  navy: {
-    bg: '#060e1c',
-    cardBg: '#0c192c',
-    headerBg: '#112440',
-    rowAltBg: 'rgba(56, 189, 248, 0.04)',
-    border: 'rgba(56, 189, 248, 0.45)',
-    innerDivider: 'rgba(148, 163, 184, 0.18)',
-    badgeBg: 'rgba(56, 189, 248, 0.16)',
-    badgeBorder: 'rgba(56, 189, 248, 0.5)',
-    badgeText: '#7dd3fc',
-    indexBg: '#38bdf8',
-    indexText: '#081221',
-    title: '#f0f9ff',
-    text: '#e0f2fe',
-    muted: '#93c5fd',
-    cost: '#38bdf8',
-    okBg: 'rgba(45, 212, 191, 0.16)',
-    okText: '#2dd4bf',
-    warnBg: 'rgba(251, 191, 36, 0.16)',
-    warnText: '#fcd34d',
-    dangerBg: 'rgba(248, 113, 113, 0.18)',
-    dangerText: '#fca5a5',
-    enemyBg: 'rgba(168, 85, 247, 0.18)',
-    enemyText: '#d8b4fe',
-    mutedPillBg: 'rgba(147, 197, 253, 0.15)',
-    mutedPillText: '#bfdbfe',
-    accentLine: '#38bdf8',
-  },
-  crimson: {
-    bg: '#14090c',
-    cardBg: '#1f0e13',
-    headerBg: '#2c131a',
-    rowAltBg: 'rgba(248, 113, 113, 0.04)',
-    border: 'rgba(239, 68, 68, 0.48)',
-    innerDivider: 'rgba(252, 165, 165, 0.14)',
-    badgeBg: 'rgba(220, 38, 38, 0.22)',
-    badgeBorder: 'rgba(248, 113, 113, 0.5)',
-    badgeText: '#fca5a5',
-    indexBg: '#dc2626',
-    indexText: '#fff1f2',
-    title: '#fff1f2',
-    text: '#ffe4e6',
-    muted: '#d6a5ad',
-    cost: '#fbbf24',
-    okBg: 'rgba(52, 211, 153, 0.15)',
-    okText: '#6ee7b7',
-    warnBg: 'rgba(251, 191, 36, 0.18)',
-    warnText: '#fde68a',
-    dangerBg: 'rgba(239, 68, 68, 0.22)',
-    dangerText: '#fca5a5',
-    enemyBg: 'rgba(96, 165, 250, 0.18)',
-    enemyText: '#93c5fd',
-    mutedPillBg: 'rgba(252, 165, 165, 0.14)',
-    mutedPillText: '#fecaca',
-    accentLine: '#ef4444',
-  },
-  clean: {
-    bg: '#e2e8f0',
-    cardBg: '#ffffff',
-    headerBg: '#0f172a',
-    rowAltBg: '#f8fafc',
-    border: '#cbd5e1',
-    innerDivider: '#e2e8f0',
-    badgeBg: 'rgba(56, 189, 248, 0.18)',
-    badgeBorder: 'rgba(56, 189, 248, 0.45)',
-    badgeText: '#7dd3fc',
-    indexBg: '#0f172a',
-    indexText: '#ffffff',
-    title: '#ffffff',
-    text: '#0f172a',
-    muted: '#64748b',
-    cost: '#0369a1',
-    okBg: '#dcfce7',
-    okText: '#15803d',
-    warnBg: '#fef3c7',
-    warnText: '#b45309',
-    dangerBg: '#fee2e2',
-    dangerText: '#b91c1c',
-    enemyBg: '#e0e7ff',
-    enemyText: '#3730a3',
-    mutedPillBg: '#e2e8f0',
-    mutedPillText: '#475569',
-    accentLine: '#0284c7',
-    headerMuted: '#94a3b8',
-  },
+const UI_CARD_PALETTE = {
+  bg: '#09090b',
+  cardBg: '#141417',
+  headerBg: '#1b1b20',
+  rowAltBg: 'rgba(255, 255, 255, 0.025)',
+  border: 'rgba(255, 255, 255, 0.16)',
+  innerDivider: 'rgba(255, 255, 255, 0.09)',
+  badgeBg: 'rgba(240, 179, 66, 0.14)',
+  badgeBorder: 'rgba(240, 179, 66, 0.42)',
+  badgeText: '#fbd784',
+  indexBg: '#f0b342',
+  indexText: '#09090b',
+  title: '#fafafa',
+  text: '#fafafa',
+  muted: '#9898a2',
+  cost: '#fde08d',
+  okBg: 'rgba(52, 211, 153, 0.14)',
+  okText: '#34d399',
+  warnBg: 'rgba(251, 191, 36, 0.14)',
+  warnText: '#fbbf24',
+  dangerBg: 'rgba(239, 68, 68, 0.15)',
+  dangerText: '#f87171',
+  enemyBg: 'rgba(56, 189, 248, 0.14)',
+  enemyText: '#7dd3fc',
+  mutedPillBg: 'rgba(255, 255, 255, 0.07)',
+  mutedPillText: '#d4d4d8',
+  accentLine: '#f0b342',
 };
+
+const CANVAS_FONT = '"Pretendard Variable", Pretendard, "Noto Sans KR", "Malgun Gothic", sans-serif';
 
 function drawRoundRect(ctx, x, y, w, h, r) {
   const radius = Math.max(0, Math.min(r, w / 2, h / 2));
@@ -148,12 +56,12 @@ function truncateText(ctx, text, maxWidth) {
 }
 
 function measurePillWidth(ctx, text) {
-  ctx.font = '700 11px "Noto Sans KR", "Malgun Gothic", sans-serif';
+  ctx.font = `700 11px ${CANVAS_FONT}`;
   return Math.ceil(ctx.measureText(text).width) + 16;
 }
 
 function drawPill(ctx, x, y, text, bgColor, textColor, borderColor = null) {
-  ctx.font = '700 11px "Noto Sans KR", "Malgun Gothic", sans-serif';
+  ctx.font = `700 11px ${CANVAS_FONT}`;
   const padX = 8;
   const w = Math.ceil(ctx.measureText(text).width) + padX * 2;
   const h = 20;
@@ -187,7 +95,6 @@ function getPenaltyTag(cost) {
  * 1320px(2x Retina) 모던 전술형 공성 정철 결과 카드를 Canvas에 그려 DataURL과 Blob을 반환합니다.
  */
 export async function renderSiegeCardPng({
-  theme = 'obsidian',
   title = '공성 정철 계획',
   subtitle = SEASON_META.name,
   baseTimeLabel = '',
@@ -202,7 +109,7 @@ export async function renderSiegeCardPng({
   hasShortage = false,
   footerStatusOverride = null,
 }) {
-  const palette = THEMES[theme] ?? THEMES.obsidian;
+  const palette = UI_CARD_PALETTE;
   const scale = 2;
   const width = 660;
   const outerPad = 14;
@@ -223,7 +130,7 @@ export async function renderSiegeCardPng({
   const ctx = canvas.getContext('2d');
   ctx.scale(scale, scale);
 
-  const font = '"Noto Sans KR", "Malgun Gothic", sans-serif';
+  const font = CANVAS_FONT;
 
   // Backdrop
   ctx.fillStyle = palette.bg;

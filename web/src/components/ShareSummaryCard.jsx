@@ -6,7 +6,7 @@ import {
   formatTimelineSummary,
   SEASON_META,
 } from '@jeongcheol/core';
-import { buildCardPayload, CARD_THEMES, renderSiegeCardPng } from '../utils/exportCard.js';
+import { buildCardPayload, renderSiegeCardPng } from '../utils/exportCard.js';
 
 export function ShareSummaryCard({
   activeTab,
@@ -19,7 +19,6 @@ export function ShareSummaryCard({
   simulation,
 }) {
   const [viewMode, setViewMode] = useState('image');
-  const [cardTheme, setCardTheme] = useState('obsidian');
   const [copiedText, setCopiedText] = useState(false);
   const [copiedImage, setCopiedImage] = useState(false);
   const [cardPreviewUrl, setCardPreviewUrl] = useState('');
@@ -34,24 +33,33 @@ export function ShareSummaryCard({
       ? '관로 연결'
       : `관로 미연결 ${singleResult.cost.distanceCount}칸 +${singleResult.cost.penaltyCost.toLocaleString()}`;
 
+  const singleConditionTags = [singleConnectionTag];
+  if (singleResult.cost.isEnemyZone) {
+    singleConditionTags.push(`타 진영 +50% (+${singleResult.cost.enemySurcharge.toLocaleString()})`);
+  }
+
+  const singleStatusLine = singleResult.cost.blockedByNoCityRule
+    ? '🚫 판정: 성지 미보유 시 9레벨 이하만 점령 가능'
+    : singleResult.earliest.status === 'exceeds_cap'
+    ? `❌ 판정: 보유 상한(${cap.toLocaleString()}) 초과로 불가`
+    : singleResult.canAffordAtTarget
+    ? `✅ 판정: 건설 가능 · 소모 후 ${singleResult.remainingAfterSiege.toLocaleString()} 잔여`
+    : `⚠️ 판정: ${singleResult.deficit.toLocaleString()} 부족 · 최소 ${formatDateTimeKST(
+        singleResult.earliest.timeMs
+      )} (${formatDuration(singleResult.earliest.waitMs)} 후 가능)`;
+
   const singleText = [
-    `[${SEASON_META.name}] ${allianceName || '동맹'} 정철 단건 계산`,
-    `• 기준(${formatDateTimeKST(baseTimeMs)}): 보유 ${currentStock.toLocaleString()} / 상한 ${cap.toLocaleString()} · 생산 +${singleResult.effectiveStartRate}/시간`,
-    `• 목표: ${singleResult.cost.presetLabel} (${singleConnectionTag}${
-      singleResult.cost.isEnemyZone ? ', 타 진영 +50%' : ''
-    })`,
-    `• 필요 정철: ${singleResult.cost.totalCost.toLocaleString()} (예정 시각 ${formatDateTimeKST(
-      singleResult.targetTimeMs
-    )} 예상 보유 ${singleResult.projectedStock.toLocaleString()})`,
-    singleResult.cost.blockedByNoCityRule
-      ? `• 판정: 🚫 성지 미보유 시 9레벨 이하만 점령 가능`
-      : singleResult.earliest.status === 'exceeds_cap'
-      ? `• 판정: ❌ 보유 상한 초과 (불가)`
-      : singleResult.canAffordAtTarget
-      ? `• 판정: ✅ 가능 (소모 후 잔여 ${singleResult.remainingAfterSiege.toLocaleString()})`
-      : `• 판정: ⚠️ ${singleResult.deficit.toLocaleString()} 부족 (최소 ${formatDateTimeKST(
-          singleResult.earliest.timeMs
-        )}, ${formatDuration(singleResult.earliest.waitMs)} 후 가능)`,
+    `📌 [${SEASON_META.name}] ${allianceName || '동맹'} 공성 정철 안내`,
+    '',
+    `⏱️ 기준 시각: ${formatDateTimeKST(baseTimeMs)}`,
+    `📦 현재 보유: ${currentStock.toLocaleString()} / ${cap.toLocaleString()} (+${singleResult.effectiveStartRate}/시간)`,
+    '',
+    `🎯 목표 성지: ${singleResult.cost.presetLabel}`,
+    `   • 적용 조건: ${singleConditionTags.join(' · ')}`,
+    `   • 필요 정철: ${singleResult.cost.totalCost.toLocaleString()}`,
+    '',
+    `🗓️ 공성 예정: ${formatDateTimeKST(singleResult.targetTimeMs)} (예상 보유 ${singleResult.projectedStock.toLocaleString()})`,
+    singleStatusLine,
   ].join('\n');
 
   const summaryText =
@@ -73,7 +81,7 @@ export function ShareSummaryCard({
       singleResult,
       simulation,
     });
-    renderSiegeCardPng({ ...payload, theme: cardTheme }).then(({ dataUrl, blob }) => {
+    renderSiegeCardPng(payload).then(({ dataUrl, blob }) => {
       if (!cancelled) {
         setCardPreviewUrl(dataUrl);
         setCardBlob(blob);
@@ -89,7 +97,6 @@ export function ShareSummaryCard({
     baseTimeMs,
     currentStock,
     cap,
-    cardTheme,
     singleResult,
     simulation,
   ]);
@@ -165,21 +172,6 @@ export function ShareSummaryCard({
             텍스트 공지
           </button>
         </div>
-
-        {viewMode === 'image' && (
-          <div className="chip-row" style={{ alignItems: 'center' }}>
-            {CARD_THEMES.map((themeOption) => (
-              <button
-                key={themeOption.id}
-                type="button"
-                className={`chip ${cardTheme === themeOption.id ? 'active' : ''}`}
-                onClick={() => setCardTheme(themeOption.id)}
-              >
-                {themeOption.label}
-              </button>
-            ))}
-          </div>
-        )}
       </div>
 
       {viewMode === 'image' ? (
