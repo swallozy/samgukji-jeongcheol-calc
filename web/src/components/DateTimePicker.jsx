@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Calendar, ChevronDown, Clock, Minus, Plus } from 'lucide-react';
+import { Calendar, ChevronDown, ChevronLeft, ChevronRight, Clock, Minus, Plus } from 'lucide-react';
 import { formatDateTimeKST } from '@jeongcheol/core';
 import {
   buildDateTimeMs,
@@ -12,6 +12,21 @@ import {
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 const MINUTES = Array.from({ length: 60 }, (_, i) => i);
+const WEEKDAY_LABELS = ['일', '월', '화', '수', '목', '금', '토'];
+
+function parseDateParts(dateStr) {
+  const [y, m, d] = String(dateStr || '').split('-').map(Number);
+  if (!y || !m || !d) {
+    const now = new Date();
+    return { year: now.getFullYear(), monthIndex: now.getMonth(), day: now.getDate() };
+  }
+  return { year: y, monthIndex: m - 1, day: d };
+}
+
+function formatYearMonthDay(year, monthIndex, day) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${year}-${pad(monthIndex + 1)}-${pad(day)}`;
+}
 
 /**
  * 앱 공용 한국형 24시간 날짜·시각 선택기
@@ -31,11 +46,19 @@ export function DateTimePicker({
   quickPresets,
 }) {
   const [open, setOpen] = useState(false);
+  const [calendarOpen, setCalendarOpen] = useState(false);
   const [clampedHint, setClampedHint] = useState(false);
   const [popoverCoords, setPopoverCoords] = useState(null);
+  const [calendarCoords, setCalendarCoords] = useState(null);
+  const [viewMonth, setViewMonth] = useState(() => {
+    const parts = parseDateParts(toLocalDateInput(Date.now()));
+    return { year: parts.year, monthIndex: parts.monthIndex };
+  });
   const containerRef = useRef(null);
   const triggerRef = useRef(null);
   const popoverRef = useRef(null);
+  const dateBtnRef = useRef(null);
+  const calendarRef = useRef(null);
 
   const safeMinMs = allowPast ? undefined : floorToMinute(minTimeMs ?? Date.now());
   const effectiveValueMs = clampTimeWithMin(
@@ -72,22 +95,56 @@ export function DateTimePicker({
     setPopoverCoords({ top, left, width: panelWidth });
   }, []);
 
+  const updateCalendarPosition = useCallback(() => {
+    if (!dateBtnRef.current) return;
+    const rect = dateBtnRef.current.getBoundingClientRect();
+    const calWidth = Math.min(276, Math.max(240, window.innerWidth - 24));
+    const calHeight = calendarRef.current?.offsetHeight || 292;
+    const left = Math.max(12, Math.min(rect.left, window.innerWidth - calWidth - 12));
+    const fitsBelow = rect.bottom + 6 + calHeight <= window.innerHeight - 12;
+    const fitsAbove = rect.top - 6 - calHeight >= 12;
+    const top =
+      !fitsBelow && fitsAbove
+        ? Math.max(12, rect.top - calHeight - 6)
+        : rect.bottom + 6;
+    setCalendarCoords({ top, left, width: calWidth });
+  }, []);
+
   useLayoutEffect(() => {
     if (!open || variant !== 'popover') return undefined;
     updatePopoverPosition();
   }, [open, variant, updatePopoverPosition, clampedHint]);
+
+  useLayoutEffect(() => {
+    if (!calendarOpen) return undefined;
+    updateCalendarPosition();
+  }, [calendarOpen, updateCalendarPosition, viewMonth]);
+
+  useEffect(() => {
+    if (!open && variant === 'popover' && calendarOpen) {
+      setCalendarOpen(false);
+    }
+  }, [open, variant, calendarOpen]);
 
   useEffect(() => {
     if (!open || variant !== 'popover') return undefined;
     const onPointerDown = (e) => {
       const inTrigger = containerRef.current?.contains(e.target);
       const inPopover = popoverRef.current?.contains(e.target);
-      if (!inTrigger && !inPopover) {
+      const inCalendar = calendarRef.current?.contains(e.target);
+      if (!inTrigger && !inPopover && !inCalendar) {
         setOpen(false);
+        setCalendarOpen(false);
       }
     };
     const onKeyDown = (e) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key === 'Escape') {
+        if (calendarOpen) {
+          setCalendarOpen(false);
+        } else {
+          setOpen(false);
+        }
+      }
     };
     const onViewportChange = () => updatePopoverPosition();
     document.addEventListener('mousedown', onPointerDown);
@@ -100,7 +157,32 @@ export function DateTimePicker({
       window.removeEventListener('scroll', onViewportChange, true);
       window.removeEventListener('resize', onViewportChange);
     };
-  }, [open, variant, updatePopoverPosition]);
+  }, [open, variant, calendarOpen, updatePopoverPosition]);
+
+  useEffect(() => {
+    if (!calendarOpen) return undefined;
+    const onPointerDown = (e) => {
+      const inBtn = dateBtnRef.current?.contains(e.target);
+      const inCal = calendarRef.current?.contains(e.target);
+      if (!inBtn && !inCal) {
+        setCalendarOpen(false);
+      }
+    };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setCalendarOpen(false);
+    };
+    const onViewportChange = () => updateCalendarPosition();
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    window.addEventListener('scroll', onViewportChange, true);
+    window.addEventListener('resize', onViewportChange);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('scroll', onViewportChange, true);
+      window.removeEventListener('resize', onViewportChange);
+    };
+  }, [calendarOpen, updateCalendarPosition]);
 
   const commitTime = (candidateMs) => {
     if (!Number.isFinite(candidateMs)) return;
@@ -164,20 +246,23 @@ export function DateTimePicker({
               </button>
             );
           })}
-          <label className="dtp-date-btn" title="달력에서 날짜 고르기">
+          <button
+            ref={dateBtnRef}
+            type="button"
+            className={`dtp-date-btn num ${calendarOpen ? 'active' : ''}`}
+            title="달력에서 날짜 고르기"
+            aria-expanded={calendarOpen}
+            onClick={() => {
+              if (!calendarOpen) {
+                const parts = parseDateParts(currentDateStr);
+                setViewMonth({ year: parts.year, monthIndex: parts.monthIndex });
+              }
+              setCalendarOpen((prev) => !prev);
+            }}
+          >
             <Calendar size={13} />
-            <input
-              type="date"
-              className="dtp-date-input num"
-              value={currentDateStr}
-              min={safeMinMs !== undefined ? toLocalDateInput(safeMinMs) : undefined}
-              onChange={(e) => {
-                if (!e.target.value) return;
-                const nextMs = buildDateTimeMs(e.target.value, currentHour, currentMinute);
-                commitTime(nextMs);
-              }}
-            />
-          </label>
+            <span>{currentDateStr}</span>
+          </button>
         </div>
 
         <div className="dtp-hm-row">
@@ -242,6 +327,102 @@ export function DateTimePicker({
     </div>
   );
 
+  const firstWeekday = new Date(viewMonth.year, viewMonth.monthIndex, 1).getDay();
+  const daysInMonth = new Date(viewMonth.year, viewMonth.monthIndex + 1, 0).getDate();
+  const prevMonthYear = viewMonth.monthIndex === 0 ? viewMonth.year - 1 : viewMonth.year;
+  const prevMonthIndex = viewMonth.monthIndex === 0 ? 11 : viewMonth.monthIndex - 1;
+  const prevMonthEndMs = new Date(viewMonth.year, viewMonth.monthIndex, 0, 23, 59, 59, 999).getTime();
+  const isPrevMonthDisabled = safeMinMs !== undefined && prevMonthEndMs < safeMinMs;
+  const nextMonthYear = viewMonth.monthIndex === 11 ? viewMonth.year + 1 : viewMonth.year;
+  const nextMonthIndex = viewMonth.monthIndex === 11 ? 0 : viewMonth.monthIndex + 1;
+
+  const calendarPortal =
+    calendarOpen &&
+    typeof document !== 'undefined' &&
+    createPortal(
+      <div
+        ref={calendarRef}
+        className="dtp-calendar-popover"
+        role="dialog"
+        aria-label="날짜 선택 달력"
+        style={
+          calendarCoords
+            ? {
+                top: `${calendarCoords.top}px`,
+                left: `${calendarCoords.left}px`,
+                width: `${calendarCoords.width}px`,
+              }
+            : { visibility: 'hidden' }
+        }
+      >
+        <div className="dtp-cal-header">
+          <button
+            type="button"
+            className="dtp-cal-nav"
+            aria-label="이전 달"
+            disabled={isPrevMonthDisabled}
+            onClick={() => setViewMonth({ year: prevMonthYear, monthIndex: prevMonthIndex })}
+          >
+            <ChevronLeft size={15} />
+          </button>
+          <strong className="num" style={{ fontSize: '13.5px' }}>
+            {viewMonth.year}년 {viewMonth.monthIndex + 1}월
+          </strong>
+          <button
+            type="button"
+            className="dtp-cal-nav"
+            aria-label="다음 달"
+            onClick={() => setViewMonth({ year: nextMonthYear, monthIndex: nextMonthIndex })}
+          >
+            <ChevronRight size={15} />
+          </button>
+        </div>
+
+        <div className="dtp-cal-weekdays">
+          {WEEKDAY_LABELS.map((wd, idx) => (
+            <span
+              key={wd}
+              className={idx === 0 ? 'sun' : idx === 6 ? 'sat' : ''}
+            >
+              {wd}
+            </span>
+          ))}
+        </div>
+
+        <div className="dtp-cal-grid num">
+          {Array.from({ length: firstWeekday }, (_, i) => (
+            <span key={`empty-${i}`} className="dtp-cal-empty" />
+          ))}
+          {Array.from({ length: daysInMonth }, (_, i) => {
+            const day = i + 1;
+            const dateStr = formatYearMonthDay(viewMonth.year, viewMonth.monthIndex, day);
+            const isDisabled =
+              safeMinMs !== undefined && buildDateTimeMs(dateStr, 23, 59) < safeMinMs;
+            const isSelected = currentDateStr === dateStr;
+            const isToday = todayStr === dateStr;
+            return (
+              <button
+                key={dateStr}
+                type="button"
+                disabled={isDisabled}
+                className={`dtp-cal-day ${isSelected ? 'selected' : ''} ${
+                  isToday ? 'today' : ''
+                }`}
+                onClick={() => {
+                  const nextMs = buildDateTimeMs(dateStr, currentHour, currentMinute);
+                  commitTime(nextMs);
+                  setCalendarOpen(false);
+                }}
+              >
+                {day}
+              </button>
+            );
+          })}
+        </div>
+      </div>,
+      document.body
+    );
+
   if (variant === 'popover') {
     const canSubHour = safeMinMs === undefined || effectiveValueMs > safeMinMs;
     return (
@@ -304,6 +485,7 @@ export function DateTimePicker({
             </div>,
             document.body
           )}
+        {calendarPortal}
       </div>
     );
   }
@@ -318,6 +500,7 @@ export function DateTimePicker({
         {!allowPast && <span className="muted-note">현재 시각 이후만 선택 가능</span>}
       </div>
       {pickerBody}
+      {calendarPortal}
     </div>
   );
 }
