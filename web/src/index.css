@@ -364,12 +364,11 @@ input[type='number'] {
 
 /* Cards & Panels */
 .card {
-  background: linear-gradient(180deg, rgba(23, 23, 27, 0.9), rgba(15, 15, 18, 0.94));
+  background: linear-gradient(180deg, rgba(23, 23, 27, 0.94), rgba(15, 15, 18, 0.96));
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   padding: 22px;
   box-shadow: var(--shadow-card);
-  backdrop-filter: blur(12px);
 }
 
 .card-locked {
@@ -667,17 +666,15 @@ input[type='datetime-local']::-webkit-calendar-picker-indicator:hover {
 }
 
 .dtp-popover-panel {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
-  z-index: 40;
-  width: min(390px, calc(100vw - 44px));
+  position: fixed;
+  z-index: 60;
+  width: min(390px, calc(100vw - 24px));
   padding: 14px;
   border-radius: var(--radius-md);
   background: rgba(24, 24, 28, 0.98);
   backdrop-filter: blur(16px);
   border: 1px solid var(--border-gold);
-  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.78);
+  box-shadow: 0 24px 54px rgba(0, 0, 0, 0.85);
 }
 
 .dtp-inline-card {

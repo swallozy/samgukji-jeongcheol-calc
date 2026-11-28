@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Calendar, ChevronDown, Clock, Minus, Plus } from 'lucide-react';
 import { formatDateTimeKST } from '@jeongcheol/core';
 import {
@@ -31,7 +32,10 @@ export function DateTimePicker({
 }) {
   const [open, setOpen] = useState(false);
   const [clampedHint, setClampedHint] = useState(false);
+  const [popoverCoords, setPopoverCoords] = useState(null);
   const containerRef = useRef(null);
+  const triggerRef = useRef(null);
+  const popoverRef = useRef(null);
 
   const safeMinMs = allowPast ? undefined : floorToMinute(minTimeMs ?? Date.now());
   const effectiveValueMs = clampTimeWithMin(
@@ -53,23 +57,50 @@ export function DateTimePicker({
     new Date(nowRef.getFullYear(), nowRef.getMonth(), nowRef.getDate() + 2).getTime()
   );
 
+  const updatePopoverPosition = useCallback(() => {
+    if (!triggerRef.current) return;
+    const rect = triggerRef.current.getBoundingClientRect();
+    const panelWidth = Math.min(390, Math.max(260, window.innerWidth - 24));
+    const measuredHeight = popoverRef.current?.offsetHeight || 190;
+    const left = Math.max(12, Math.min(rect.left, window.innerWidth - panelWidth - 12));
+    const fitsBelow = rect.bottom + 6 + measuredHeight <= window.innerHeight - 12;
+    const fitsAbove = rect.top - 6 - measuredHeight >= 12;
+    const top =
+      !fitsBelow && fitsAbove
+        ? Math.max(12, rect.top - measuredHeight - 6)
+        : rect.bottom + 6;
+    setPopoverCoords({ top, left, width: panelWidth });
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!open || variant !== 'popover') return undefined;
+    updatePopoverPosition();
+  }, [open, variant, updatePopoverPosition, clampedHint]);
+
   useEffect(() => {
     if (!open || variant !== 'popover') return undefined;
     const onPointerDown = (e) => {
-      if (containerRef.current && !containerRef.current.contains(e.target)) {
+      const inTrigger = containerRef.current?.contains(e.target);
+      const inPopover = popoverRef.current?.contains(e.target);
+      if (!inTrigger && !inPopover) {
         setOpen(false);
       }
     };
     const onKeyDown = (e) => {
       if (e.key === 'Escape') setOpen(false);
     };
+    const onViewportChange = () => updatePopoverPosition();
     document.addEventListener('mousedown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
+    window.addEventListener('scroll', onViewportChange, true);
+    window.addEventListener('resize', onViewportChange);
     return () => {
       document.removeEventListener('mousedown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('scroll', onViewportChange, true);
+      window.removeEventListener('resize', onViewportChange);
     };
-  }, [open, variant]);
+  }, [open, variant, updatePopoverPosition]);
 
   const commitTime = (candidateMs) => {
     if (!Number.isFinite(candidateMs)) return;
@@ -217,6 +248,7 @@ export function DateTimePicker({
       <div className="dtp-popover-wrap" ref={containerRef}>
         <div className="dtp-compact-bar">
           <button
+            ref={triggerRef}
             id={id}
             type="button"
             className={`dtp-trigger num ${open ? 'open' : ''}`}
@@ -252,7 +284,26 @@ export function DateTimePicker({
           )}
         </div>
 
-        {open && <div className="dtp-popover-panel">{pickerBody}</div>}
+        {open &&
+          typeof document !== 'undefined' &&
+          createPortal(
+            <div
+              ref={popoverRef}
+              className="dtp-popover-panel"
+              style={
+                popoverCoords
+                  ? {
+                      top: `${popoverCoords.top}px`,
+                      left: `${popoverCoords.left}px`,
+                      width: `${popoverCoords.width}px`,
+                    }
+                  : { visibility: 'hidden' }
+              }
+            >
+              {pickerBody}
+            </div>,
+            document.body
+          )}
       </div>
     );
   }
