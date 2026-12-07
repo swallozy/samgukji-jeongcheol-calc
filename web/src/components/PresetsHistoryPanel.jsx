@@ -12,7 +12,29 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { ALLIANCE_ACTION_COSTS, formatDateTimeKST } from '@jeongcheol/core';
+import { ALLIANCE_ACTION_COSTS, formatDateTimeKST, formatFullDateTimeKST } from '@jeongcheol/core';
+
+function getTodayDateKST() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Seoul',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  const y = parts.find((p) => p.type === 'year')?.value;
+  const m = parts.find((p) => p.type === 'month')?.value;
+  const d = parts.find((p) => p.type === 'day')?.value;
+  return y && m && d ? `${y}-${m}-${d}` : new Date().toISOString().slice(0, 10);
+}
+
+function getNowTimeKST() {
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Seoul',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(new Date());
+}
 
 export function PresetsHistoryPanel({
   currentState,
@@ -33,7 +55,9 @@ export function PresetsHistoryPanel({
   const [importError, setImportError] = useState('');
 
   const [manualLabel, setManualLabel] = useState('');
-  const [manualCost, setManualCost] = useState('1500');
+  const [manualCost, setManualCost] = useState('');
+  const [manualDate, setManualDate] = useState(getTodayDateKST);
+  const [manualTime, setManualTime] = useState(getNowTimeKST);
   const [manualNote, setManualNote] = useState('');
   const [deductOnManual, setDeductOnManual] = useState(true);
   const [historyQuery, setHistoryQuery] = useState('');
@@ -105,16 +129,22 @@ export function PresetsHistoryPanel({
 
   const handleAddManual = (e) => {
     e.preventDefault();
-    const cost = Math.max(1, Math.floor(Number(manualCost) || 0));
+    const cost = Math.max(0, Math.floor(Number(manualCost) || 0));
     if (!cost) return;
+    const datePart = /^\d{4}-\d{2}-\d{2}$/.test(manualDate) ? manualDate : getTodayDateKST();
+    const timePart = /^\d{2}:\d{2}$/.test(manualTime) ? manualTime : '00:00';
+    const parsedMs = Date.parse(`${datePart}T${timePart}:00+09:00`);
+    const executedAtMs = Number.isFinite(parsedMs) ? parsedMs : Date.now();
     onAddManualHistory({
-      targetLabel: manualLabel.trim() || '직접 소모 기록',
+      targetLabel: manualLabel.trim() || '정철 소모 기록',
       totalCost: cost,
       note: manualNote.trim(),
       deductFromStock: deductOnManual,
-      source: '수동 기록',
+      source: '직접 기록',
+      executedAtMs,
     });
     setManualLabel('');
+    setManualCost('');
     setManualNote('');
   };
 
@@ -122,9 +152,9 @@ export function PresetsHistoryPanel({
     const lines = [
       `[${currentState.allianceName || '동맹'}] 정철 소모 이력 (${history.length}건 · 총 ${totalSpent.toLocaleString()} 소모)`,
       '',
-      ...history.slice(0, 30).map(
+      ...history.slice(0, 50).map(
         (item, idx) =>
-          `${idx + 1}. [${formatDateTimeKST(item.executedAtMs)}] ${item.targetLabel} · -${Number(
+          `${idx + 1}. [${formatFullDateTimeKST(item.executedAtMs)}] ${item.targetLabel} · -${Number(
             item.totalCost
           ).toLocaleString()} (${item.stockBefore.toLocaleString()} → ${item.stockAfter.toLocaleString()})${
             item.note ? ` · ${item.note}` : ''
@@ -181,7 +211,7 @@ export function PresetsHistoryPanel({
             type="text"
             className="input"
             style={{ flex: '1 1 220px' }}
-            placeholder="프리셋 이름 (예: 우리동맹 160/h · 3존 공성)"
+            placeholder="프리셋 이름 (예: 우리동맹 160/h · 기본 세팅)"
             value={presetName}
             onChange={(e) => setPresetName(e.target.value)}
           />
@@ -196,67 +226,69 @@ export function PresetsHistoryPanel({
           </div>
         )}
 
-        <div className="timeline-list">
-          {allPresets.map((preset) => {
-            const snap = preset.snapshot || {};
-            const isCopied = copiedPresetId === preset.id;
-            return (
-              <div key={preset.id} className="step-card">
-                <div className="step-title-row">
-                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
-                    <strong style={{ fontSize: '15px' }}>{preset.name}</strong>
-                    <span className={`badge ${preset.builtin ? 'badge-muted' : 'badge-gold'}`}>
-                      {preset.builtin ? '기본 템플릿' : '내 프리셋'}
-                    </span>
-                    <span className="badge badge-muted num">
-                      +{Number(snap.baseHourlyRate ?? 112)}/h · 상한 {Number(snap.cap ?? 10000).toLocaleString()}
-                    </span>
-                    <span className="badge badge-muted num">
-                      일정 {Array.isArray(snap.events) ? snap.events.length : 0}건
-                    </span>
-                  </div>
+        {allPresets.length === 0 ? (
+          <div className="empty-placeholder">
+            저장된 프리셋이 없습니다. 현재 화면의 정철 설정·일정을 프리셋으로 저장하면 언제든 불러오거나 공유 링크로 전달할 수 있습니다.
+          </div>
+        ) : (
+          <div className="timeline-list">
+            {allPresets.map((preset) => {
+              const snap = preset.snapshot || {};
+              const isCopied = copiedPresetId === preset.id;
+              return (
+                <div key={preset.id} className="step-card">
+                  <div className="step-title-row">
+                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+                      <strong style={{ fontSize: '15px' }}>{preset.name}</strong>
+                      <span className="badge badge-gold">내 프리셋</span>
+                      <span className="badge badge-muted num">
+                        +{Number(snap.baseHourlyRate ?? 0)}/h · 상한 {Number(snap.cap ?? 10000).toLocaleString()}
+                      </span>
+                      <span className="badge badge-muted num">
+                        일정 {Array.isArray(snap.events) ? snap.events.length : 0}건
+                      </span>
+                    </div>
 
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                    <button
-                      type="button"
-                      className="btn btn-gold btn-sm"
-                      onClick={() => onApplyPreset(preset)}
-                    >
-                      적용하기
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      onClick={async () => {
-                        await onCopyPresetLink(preset);
-                        setCopiedPresetId(preset.id);
-                        setTimeout(() => setCopiedPresetId(null), 1800);
-                      }}
-                    >
-                      {isCopied ? <Check size={14} /> : <Link2 size={14} />}
-                      {isCopied ? '복사됨!' : '공유 링크'}
-                    </button>
-                    {!preset.builtin && (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                       <button
                         type="button"
-                        className="btn btn-danger-ghost"
+                        className="btn btn-gold btn-sm"
+                        onClick={() => onApplyPreset(preset)}
+                      >
+                        적용하기
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={async () => {
+                          await onCopyPresetLink(preset);
+                          setCopiedPresetId(preset.id);
+                          setTimeout(() => setCopiedPresetId(null), 1800);
+                        }}
+                      >
+                        {isCopied ? <Check size={14} /> : <Link2 size={14} />}
+                        {isCopied ? '복사됨!' : '공유 링크'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-danger-ghost btn-sm"
                         title="프리셋 삭제"
                         onClick={() => onDeletePreset(preset.id)}
                       >
-                        <Trash2 size={15} />
+                        <Trash2 size={14} /> 삭제
                       </button>
-                    )}
+                    </div>
                   </div>
+                  {(preset.note || preset.savedAtMs) && (
+                    <div className="muted-note">
+                      {preset.note ? preset.note : `저장 시각: ${formatFullDateTimeKST(preset.savedAtMs)}`}
+                    </div>
+                  )}
                 </div>
-                {(preset.note || preset.savedAtMs) && (
-                  <div className="muted-note">
-                    {preset.note ? preset.note : `저장 시각: ${formatDateTimeKST(preset.savedAtMs)}`}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {/* 2. 정철 소모 이력 */}
@@ -271,7 +303,7 @@ export function PresetsHistoryPanel({
               </span>
             </h2>
             <p className="card-subtitle">
-              단건/연쇄 공성에서 [공성 집행]을 누르거나 아래에서 직접 소모 기록을 남길 수 있습니다.
+              단건 계산·타임라인에서 [집행 · 이력 남기기]를 누르거나 아래에서 일자와 내역을 직접 기록할 수 있습니다.
             </p>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
@@ -307,13 +339,13 @@ export function PresetsHistoryPanel({
               </button>
             ))}
           </div>
-          <div className="form-grid-3">
+          <div className="form-grid-3" style={{ marginBottom: '10px' }}>
             <div className="field">
-              <label>소모 대상 (성지·주둔지 등)</label>
+              <label>소모 대상 (동둔지·난공·선교·성지 등)</label>
               <input
                 type="text"
                 className="input"
-                placeholder="예: 11렙 유양 공성 주둔지"
+                placeholder="예: 동둔지 / 남군 성지 난공 / 선교"
                 value={manualLabel}
                 onChange={(e) => setManualLabel(e.target.value)}
               />
@@ -324,6 +356,7 @@ export function PresetsHistoryPanel({
                 type="number"
                 min="1"
                 className="input num"
+                placeholder="0"
                 value={manualCost}
                 onChange={(e) => setManualCost(e.target.value)}
               />
@@ -333,9 +366,42 @@ export function PresetsHistoryPanel({
               <input
                 type="text"
                 className="input"
-                placeholder="예: 관로 인접 / 타진영"
+                placeholder="예: 6시간 지속 / 위치 메모"
                 value={manualNote}
                 onChange={(e) => setManualNote(e.target.value)}
+              />
+            </div>
+          </div>
+          <div className="form-grid-2">
+            <div className="field">
+              <label>
+                <span>소모 일자</span>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  style={{ padding: '1px 6px', fontSize: '11px' }}
+                  onClick={() => {
+                    setManualDate(getTodayDateKST());
+                    setManualTime(getNowTimeKST());
+                  }}
+                >
+                  오늘 · 지금
+                </button>
+              </label>
+              <input
+                type="date"
+                className="input num"
+                value={manualDate}
+                onChange={(e) => setManualDate(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label>소모 시각 (선택)</label>
+              <input
+                type="time"
+                className="input num"
+                value={manualTime}
+                onChange={(e) => setManualTime(e.target.value)}
               />
             </div>
           </div>
@@ -366,7 +432,7 @@ export function PresetsHistoryPanel({
               />
               기록과 동시에 현재 보유 정철에서 자동 차감
             </label>
-            <button type="submit" className="btn btn-gold btn-sm">
+            <button type="submit" className="btn btn-gold btn-sm" disabled={!(Number(manualCost) > 0)}>
               <Plus size={14} /> 이력 기록하기
             </button>
           </div>
@@ -387,7 +453,7 @@ export function PresetsHistoryPanel({
         {filteredHistory.length === 0 ? (
           <div className="empty-placeholder">
             {history.length === 0
-              ? '아직 기록된 정철 소모 이력이 없습니다. 단건·연쇄 공성에서 집행 버튼을 누르거나 직접 추가해 보세요.'
+              ? '아직 기록된 정철 소모 이력이 없습니다. 단건·타임라인에서 집행 버튼을 누르거나 직접 일자와 내역을 기록해 보세요.'
               : '검색 조건과 일치하는 이력이 없습니다.'}
           </div>
         ) : (
@@ -396,7 +462,7 @@ export function PresetsHistoryPanel({
               <div key={item.id} className="step-card" style={{ padding: '12px 15px' }}>
                 <div className="step-title-row">
                   <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
-                    <span className="badge badge-muted num">{formatDateTimeKST(item.executedAtMs)}</span>
+                    <span className="badge badge-muted num">{formatFullDateTimeKST(item.executedAtMs)}</span>
                     <strong>{item.targetLabel}</strong>
                     <span className="badge badge-crimson num">
                       -{Number(item.totalCost).toLocaleString()} 정철

@@ -39,7 +39,7 @@ export function TimelinePlanner({
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [draft, setDraft] = useState(() => ({
-    presetId: 'city-8',
+    presetId: '',
     name: '',
     customBaseCost: '',
     extraCost: 0,
@@ -49,6 +49,10 @@ export function TimelinePlanner({
     customUnitPenalty: '',
     scheduledAt: baseTimeMs + 3 * 3600000,
   }));
+
+  const canCreateDraft = Boolean(
+    draft.presetId || (draft.customBaseCost !== '' && draft.customBaseCost != null)
+  );
 
   const handleCreate = () => {
     onAddEvent(draft);
@@ -65,9 +69,9 @@ export function TimelinePlanner({
       <section className="card">
         <div className="card-header">
           <div>
-            <h2 className="card-title">연쇄 공성 타임라인 시뮬레이터</h2>
+            <h2 className="card-title">정철 소모 타임라인 시뮬레이터</h2>
             <p className="card-subtitle">
-              여러 성지·관문을 배치해 중간 정철 부족이나 보유 상한 손실이 없는지 검증하고, 최단 시작 시각을 자동 계산합니다.
+              동맹 주둔지, 성지 난공, 선교 설치, 공성 주둔지 등 여러 정철 소모 일정을 배치해 부족이나 보유 상한 손실이 없는지 검증합니다.
             </p>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
@@ -119,18 +123,18 @@ export function TimelinePlanner({
               }}
             >
               <Plus size={15} />
-              성 추가
+              일정 추가
             </button>
           </div>
         </div>
 
         <div className="field" style={{ marginBottom: '14px' }}>
-          <label htmlFor="route-name-input">공성 루트 이름 (공지 · 이미지 카드 제목)</label>
+          <label htmlFor="route-name-input">일정 · 계획 이름 (공지 · 이미지 카드 제목)</label>
           <input
             id="route-name-input"
             type="text"
             className="input"
-            placeholder="예: 오늘 공성 루트 A"
+            placeholder="예: 오늘 정철 운용 계획"
             value={routeName}
             onChange={(e) => onRouteNameChange(e.target.value)}
           />
@@ -150,7 +154,7 @@ export function TimelinePlanner({
             }}
           >
             <div className="field">
-              <label>공성 예정 시각 (현재 이후)</label>
+              <label>집행 예정 시각 (현재 이후)</label>
               <DateTimePicker
                 variant="inline"
                 minTimeMs={baseTimeMs}
@@ -174,7 +178,12 @@ export function TimelinePlanner({
               >
                 취소
               </button>
-              <button type="button" className="btn btn-gold btn-sm" onClick={handleCreate}>
+              <button
+                type="button"
+                className="btn btn-gold btn-sm"
+                disabled={!canCreateDraft}
+                onClick={handleCreate}
+              >
                 <Plus size={14} />
                 일정에 넣기
               </button>
@@ -194,7 +203,7 @@ export function TimelinePlanner({
               fontSize: '13.5px',
             }}
           >
-            아직 등록된 공성 일정이 없습니다. <strong>[성 추가]</strong> 또는{' '}
+            아직 등록된 정철 소모 일정이 없습니다. <strong>[일정 추가]</strong> 또는{' '}
             <strong>[예시 루트]</strong>를 눌러 시작해 보세요.
           </div>
         ) : (
@@ -398,7 +407,7 @@ export function TimelinePlanner({
                   {step.exceedsCap && (
                     <div className="alert-line danger num">
                       <span>
-                        ❌ 단일 공성 비용({step.cost.totalCost.toLocaleString()})이 보유 상한(
+                        ❌ 단일 소모량({step.cost.totalCost.toLocaleString()})이 보유 상한(
                         {simulation.cap.toLocaleString()})을 넘어 실행할 수 없습니다.
                       </span>
                     </div>

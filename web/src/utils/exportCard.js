@@ -112,6 +112,9 @@ function drawPill(ctx, x, y, text, bgColor, textColor, borderColor = null) {
 }
 
 function getPenaltyTag(cost) {
+  if (cost.isAllianceAction) {
+    return cost.durationHours ? { text: `${cost.durationHours}시간 지속`, style: 'enemy' } : null;
+  }
   if (cost.penaltyExemptReason === 'no_city') {
     return { text: '무성지 기본', style: 'muted' };
   }
@@ -440,7 +443,7 @@ export function buildCardPayload({
   const title =
     activeTab === 'single'
       ? `${allianceName || '동맹'} · ${singleResult.cost.presetLabel}`
-      : `${allianceName || '동맹'} · ${routeName?.trim() || '정철 공성 루트'}`;
+      : `${allianceName || '동맹'} · ${routeName?.trim() || '정철 운용 계획'}`;
 
   const baseTimeLabel = `기준 ${formatDateTimeKST(baseTimeMs)}`;
 

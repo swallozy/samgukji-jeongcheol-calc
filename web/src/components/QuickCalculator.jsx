@@ -37,9 +37,9 @@ export function QuickCalculator({
       <section className="card">
         <div className="card-header">
           <div>
-            <h2 className="card-title">단건 공성 계산기</h2>
+            <h2 className="card-title">단건 정철 소모 계산기</h2>
             <p className="card-subtitle">
-              목표 성지와 공성 예정 시각을 입력하면 예상 보유량과 공성 주둔지 건설 가능 시각을 바로 확인합니다.
+              동맹 주둔지 건설, 성지 난공, 선교 설치 및 성지·관문 공성 주둔지의 필요 정철과 가능 시각을 바로 계산합니다.
             </p>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
@@ -64,7 +64,7 @@ export function QuickCalculator({
                           result.cost.isEnemyZone ? ' · 타 진영 +50%' : ''
                         }`,
                     deductFromStock: true,
-                    source: '단건 공성',
+                    source: '단건 계산',
                   });
                   setRecordedHint(true);
                   setTimeout(() => setRecordedHint(false), 1800);
@@ -91,7 +91,7 @@ export function QuickCalculator({
 
           <div className="field">
             <label htmlFor="single-target-time">
-              <span>목표 공성 / 공성 주둔지 건설 시각</span>
+              <span>집행 예정 시각 (건설 · 발동)</span>
               <Clock size={13} />
             </label>
             <DateTimePicker
@@ -107,7 +107,7 @@ export function QuickCalculator({
             <div className="result-banner">
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: '15px', color: 'var(--text-secondary)' }}>
                 <Clock size={18} color="var(--icon-gold)" />
-                <span>목표 성지·관문 등급을 선택하면 필요 정철과 가능 시각이 계산됩니다.</span>
+                <span>소모 항목(동둔지·난공·선교 또는 성지·관문)을 선택하면 필요 정철과 가능 시각이 계산됩니다.</span>
               </div>
             </div>
           ) : (
@@ -127,7 +127,7 @@ export function QuickCalculator({
                 ) : result.canAffordAtTarget ? (
                   <>
                     <CheckCircle2 size={20} color="var(--accent-emerald)" />
-                    <span>목표 시각에 공성 주둔지 건설 가능합니다</span>
+                    <span>목표 시각에 정철 집행(건설 · 발동) 가능합니다</span>
                   </>
                 ) : (
                   <>
@@ -163,7 +163,7 @@ export function QuickCalculator({
               </div>
 
               <div className="kpi-box">
-                <div className="kpi-label">건설 후 잔여 / 부족</div>
+                <div className="kpi-label">소모 후 잔여 / 부족</div>
                 <div
                   className="kpi-value"
                   style={{
@@ -177,7 +177,7 @@ export function QuickCalculator({
               </div>
 
               <div className="kpi-box">
-                <div className="kpi-label">가장 빠른 건설 가능 시각</div>
+                <div className="kpi-label">가장 빠른 가능 시각</div>
                 <div className="kpi-value" style={{ fontSize: '15px' }}>
                   {result.earliest.status === 'ready'
                     ? '지금 바로 가능'

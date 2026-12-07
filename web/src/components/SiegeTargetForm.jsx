@@ -27,7 +27,7 @@ export function SiegeTargetForm({ value, onChange, rules, isFirstNoCityStep = tr
     <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
       <div className="form-grid-2">
         <div className="field">
-          <label>목표 성지 · 관문 · 동맹 소모</label>
+          <label>정철 소모 항목 (대상 · 비책)</label>
           <select
             className="select"
             value={selectedPreset?.id || selectedAllianceAction?.id || ''}
@@ -38,18 +38,18 @@ export function SiegeTargetForm({ value, onChange, rules, isFirstNoCityStep = tr
               });
             }}
           >
-            <option value="">-- 목표 성지 · 관문 · 동맹 선택 --</option>
-            <optgroup label="성지 · 관문">
-              {presets.map((preset) => (
-                <option key={preset.id} value={preset.id}>
-                  {`${preset.label} (기본 ${preset.baseCost.toLocaleString()})`}
-                </option>
-              ))}
-            </optgroup>
-            <optgroup label="동맹 시설 · 비책 (단독 소모)">
+            <option value="">-- 소모 항목 선택 (동둔지 · 난공 · 선교 · 성지) --</option>
+            <optgroup label="동맹 시설 · 비책 (동둔지 · 난공 · 선교)">
               {ALLIANCE_ACTION_COSTS.map((action) => (
                 <option key={action.id} value={action.id}>
                   {`${action.label} (${action.cost.toLocaleString()})`}
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="성지 · 관문 공성 주둔지">
+              {presets.map((preset) => (
+                <option key={preset.id} value={preset.id}>
+                  {`${preset.label} (기본 ${preset.baseCost.toLocaleString()})`}
                 </option>
               ))}
             </optgroup>
@@ -61,7 +61,7 @@ export function SiegeTargetForm({ value, onChange, rules, isFirstNoCityStep = tr
           <input
             type="text"
             className="input"
-            placeholder={selectedPreset?.label || selectedAllianceAction?.label || '예: 남군 11렙 관문'}
+            placeholder={selectedPreset?.label || selectedAllianceAction?.label || '예: 남군 성지 난공 / 동둔지'}
             value={value.name || ''}
             onChange={(e) => patch({ name: e.target.value })}
           />
@@ -90,7 +90,7 @@ export function SiegeTargetForm({ value, onChange, rules, isFirstNoCityStep = tr
         </div>
 
         <div className="field">
-          <label>기타 추가 소모 (동둔지·난공·선교 등)</label>
+          <label>동시 추가 소모 (동둔지·난공·선교 등)</label>
           <input
             type="number"
             min="0"
@@ -275,7 +275,7 @@ export function SiegeTargetForm({ value, onChange, rules, isFirstNoCityStep = tr
 
       <div className="cost-breakdown num">
         {!hasSelection ? (
-          <span className="muted-note">목표 성지·관문을 선택하면 필요 정철이 계산됩니다.</span>
+          <span className="muted-note">소모 항목을 선택하면 필요 정철이 계산됩니다.</span>
         ) : (
           <>
             <span>

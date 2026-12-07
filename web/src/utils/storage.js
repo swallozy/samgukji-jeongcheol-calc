@@ -7,108 +7,7 @@ export const DRAFT_STORAGE_KEY = 'samgukji-w2-calc:draft:v1';
 export const LEGACY_V4_KEY = 'samgukji-w2-jeongcheol-calc:v4';
 export const LEGACY_V3_KEY = 'samgukji-w2-jeongcheol-calc:v3';
 
-export const BUILTIN_PRESETS = [
-  {
-    id: 'builtin-early-w2',
-    name: 'W2 초반 세팅 (상한 3,000 · 기본 112/h)',
-    builtin: true,
-    note: '시즌 초기 보유 상한 3,000, 기본 생산량 112/시간 기준',
-    snapshot: {
-      allianceName: '우리 동맹',
-      routeName: '초반 6·8렙 확보 루트',
-      baseHourlyRate: 112,
-      cap: 3000,
-      anchorStock: 1000,
-      boosts: [],
-      singleTarget: {
-        presetId: 'city-6',
-        name: '',
-        customBaseCost: '',
-        extraCost: 0,
-        isConnected: true,
-        isEnemyZone: false,
-        distanceCount: 1,
-        customUnitPenalty: '',
-      },
-      events: [
-        {
-          id: 'tpl-early-1',
-          presetId: 'city-6',
-          name: '1차 6렙 성지',
-          customBaseCost: '',
-          extraCost: 0,
-          isConnected: true,
-          isEnemyZone: false,
-          distanceCount: 1,
-          customUnitPenalty: '',
-          offsetHours: 2,
-        },
-        {
-          id: 'tpl-early-2',
-          presetId: 'city-8',
-          name: '2차 8렙 성지',
-          customBaseCost: '',
-          extraCost: 0,
-          isConnected: true,
-          isEnemyZone: false,
-          distanceCount: 1,
-          customUnitPenalty: '',
-          offsetHours: 8,
-        },
-      ],
-    },
-  },
-  {
-    id: 'builtin-mid-w2',
-    name: 'W2 중반 풀생산 (상한 10,000 · 160/h)',
-    builtin: true,
-    note: '제철소 합산 최대 160/시간 및 상한 10,000 기준 공성 세팅',
-    snapshot: {
-      allianceName: '우리 동맹',
-      routeName: '11렙 관문 + 15렙 거점',
-      baseHourlyRate: SEASON_META.maxHourlyRate,
-      cap: SEASON_META.defaultCap,
-      anchorStock: 2500,
-      boosts: [],
-      singleTarget: {
-        presetId: 'gate-11',
-        name: '',
-        customBaseCost: '',
-        extraCost: 0,
-        isConnected: true,
-        isEnemyZone: false,
-        distanceCount: 1,
-        customUnitPenalty: '',
-      },
-      events: [
-        {
-          id: 'tpl-mid-1',
-          presetId: 'gate-11',
-          name: '1차 11렙 관문',
-          customBaseCost: '',
-          extraCost: 0,
-          isConnected: true,
-          isEnemyZone: false,
-          distanceCount: 1,
-          customUnitPenalty: '',
-          offsetHours: 2,
-        },
-        {
-          id: 'tpl-mid-2',
-          presetId: 'city-15',
-          name: '2차 15렙 성지',
-          customBaseCost: '',
-          extraCost: 0,
-          isConnected: true,
-          isEnemyZone: false,
-          distanceCount: 1,
-          customUnitPenalty: '',
-          offsetHours: 14,
-        },
-      ],
-    },
-  },
-];
+export const BUILTIN_PRESETS = [];
 
 function safeReadJson(key, fallback) {
   try {
@@ -209,12 +108,12 @@ export function clearRecoverableDraft() {
  */
 export function extractPresetSnapshot(state) {
   return {
-    allianceName: String(state.allianceName || '우리 동맹').slice(0, 40),
-    routeName: String(state.routeName || '오늘 공성 루트 A').slice(0, 60),
-    baseHourlyRate: Number(state.baseHourlyRate) || SEASON_META.defaultHourlyRate,
+    allianceName: String(state.allianceName || '').slice(0, 40),
+    routeName: String(state.routeName || '').slice(0, 60),
+    baseHourlyRate: Number(state.baseHourlyRate) || 0,
     cap: Number(state.cap) || SEASON_META.defaultCap,
     anchorStock: Number(state.anchorStock) || 0,
-    targetGoalAmount: Number(state.targetGoalAmount) || 6000,
+    targetGoalAmount: Number(state.targetGoalAmount) || 0,
     boosts: Array.isArray(state.boosts) ? state.boosts.slice(0, 30) : [],
     singleTarget: state.singleTarget ? { ...state.singleTarget } : undefined,
     events: Array.isArray(state.events) ? state.events.slice(0, 60) : [],

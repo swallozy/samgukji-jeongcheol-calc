@@ -25,17 +25,20 @@ export function ShareSummaryCard({
   const [cardPreviewUrl, setCardPreviewUrl] = useState('');
   const [cardBlob, setCardBlob] = useState(null);
 
-  const singleConnectionTag =
-    singleResult.cost.penaltyExemptReason === 'no_city'
-      ? '성지 미보유 기본 소모'
-      : singleResult.cost.penaltyExemptReason === 'pre_phase'
-      ? '성지 연결 규칙 미적용'
-      : singleResult.cost.isConnected
-      ? '관로 연결'
-      : `관로 미연결 ${singleResult.cost.distanceCount}칸 +${singleResult.cost.penaltyCost.toLocaleString()}`;
+  const singleConnectionTag = singleResult.cost.isAllianceAction
+    ? singleResult.cost.durationHours
+      ? `동맹 시설 · 비책 (${singleResult.cost.durationHours}시간 지속)`
+      : '동맹 시설 · 비책'
+    : singleResult.cost.penaltyExemptReason === 'no_city'
+    ? '성지 미보유 기본 소모'
+    : singleResult.cost.penaltyExemptReason === 'pre_phase'
+    ? '성지 연결 규칙 미적용'
+    : singleResult.cost.isConnected
+    ? '관로 연결'
+    : `관로 미연결 ${singleResult.cost.distanceCount}칸 +${singleResult.cost.penaltyCost.toLocaleString()}`;
 
   const singleConditionTags = [singleConnectionTag];
-  if (singleResult.cost.isEnemyZone) {
+  if (!singleResult.cost.isAllianceAction && singleResult.cost.isEnemyZone) {
     singleConditionTags.push(`타 진영 +50% (+${singleResult.cost.enemySurcharge.toLocaleString()})`);
   }
 
@@ -44,22 +47,22 @@ export function ShareSummaryCard({
     : singleResult.earliest.status === 'exceeds_cap'
     ? `❌ 판정: 보유 상한(${cap.toLocaleString()}) 초과로 불가`
     : singleResult.canAffordAtTarget
-    ? `✅ 판정: 건설 가능 · 소모 후 ${singleResult.remainingAfterSiege.toLocaleString()} 잔여`
+    ? `✅ 판정: 집행 가능 · 소모 후 ${singleResult.remainingAfterSiege.toLocaleString()} 잔여`
     : `⚠️ 판정: ${singleResult.deficit.toLocaleString()} 부족 · 최소 ${formatDateTimeKST(
         singleResult.earliest.timeMs
       )} (${formatDuration(singleResult.earliest.waitMs)} 후 가능)`;
 
   const singleText = [
-    `📌 [${SEASON_META.name}] ${allianceName || '동맹'} 공성 정철 안내`,
+    `📌 [${SEASON_META.name}] ${allianceName || '동맹'} 정철 소모 안내`,
     '',
     `⏱️ 기준 시각: ${formatDateTimeKST(baseTimeMs)}`,
     `📦 현재 보유: ${currentStock.toLocaleString()} / ${cap.toLocaleString()} (+${singleResult.effectiveStartRate}/시간)`,
     '',
-    `🎯 목표 성지: ${singleResult.cost.presetLabel}`,
-    `   • 적용 조건: ${singleConditionTags.join(' · ')}`,
+    `🎯 소모 항목: ${singleResult.cost.presetLabel}`,
+    `   • 적용 기준: ${singleConditionTags.join(' · ')}`,
     `   • 필요 정철: ${singleResult.cost.totalCost.toLocaleString()}`,
     '',
-    `🗓️ 공성 예정: ${formatDateTimeKST(singleResult.targetTimeMs)} (예상 보유 ${singleResult.projectedStock.toLocaleString()})`,
+    `🗓️ 예정 시각: ${formatDateTimeKST(singleResult.targetTimeMs)} (예상 보유 ${singleResult.projectedStock.toLocaleString()})`,
     singleStatusLine,
   ].join('\n');
 

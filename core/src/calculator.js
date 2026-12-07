@@ -1098,6 +1098,23 @@ export function formatDateTimeKST(epochMs) {
 }
 
 /**
+ * 한국 시간(KST) 기준 연도 포함 전체 날짜/시각 문자열 포맷터 (이력·로그용)
+ */
+export function formatFullDateTimeKST(epochMs) {
+  if (!Number.isFinite(epochMs)) return '-';
+  return new Intl.DateTimeFormat('ko-KR', {
+    timeZone: 'Asia/Seoul',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(new Date(epochMs));
+}
+
+/**
  * 대기 시간을 'N일 M시간 K분' 형식으로 변환
  */
 export function formatDuration(ms) {
@@ -1119,7 +1136,7 @@ export function formatDuration(ms) {
  */
 export function formatTimelineSummary(sim, { allianceName = '동맹', seasonName = SEASON_META.name } = {}) {
   const lines = [];
-  lines.push(`📌 [${seasonName}] ${allianceName} 정철 공성 계획`);
+  lines.push(`📌 [${seasonName}] ${allianceName} 정철 운용 계획`);
   lines.push('');
   lines.push(`⏱️ 기준 시각: ${formatDateTimeKST(sim.baseTimeMs)}`);
   lines.push(
@@ -1128,14 +1145,19 @@ export function formatTimelineSummary(sim, { allianceName = '동맹', seasonName
 
   if (sim.steps.length === 0) {
     lines.push('');
-    lines.push('• 등록된 공성 일정이 없습니다.');
+    lines.push('• 등록된 정철 소모 일정이 없습니다.');
     return lines.join('\n');
   }
 
   lines.push('');
   sim.steps.forEach((step, idx) => {
     const tags = [];
-    if (step.cost.penaltyExemptReason === 'no_city') {
+    if (step.cost.isAllianceAction) {
+      tags.push('동맹 시설 · 비책');
+      if (step.cost.durationHours) {
+        tags.push(`${step.cost.durationHours}시간 지속`);
+      }
+    } else if (step.cost.penaltyExemptReason === 'no_city') {
       tags.push('성지 미보유 기본 소모');
     } else if (step.cost.penaltyExemptReason === 'pre_phase') {
       tags.push('성지 연결 규칙 미적용');
@@ -1144,7 +1166,7 @@ export function formatTimelineSummary(sim, { allianceName = '동맹', seasonName
     } else {
       tags.push(`관로 미연결 ${step.cost.distanceCount}칸 +${step.cost.penaltyCost.toLocaleString()}`);
     }
-    if (step.cost.isEnemyZone) {
+    if (!step.cost.isAllianceAction && step.cost.isEnemyZone) {
       tags.push(`타 진영 +50% (+${step.cost.enemySurcharge.toLocaleString()})`);
     }
 

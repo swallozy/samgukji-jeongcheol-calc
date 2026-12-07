@@ -764,25 +764,31 @@ export function App() {
     totalCost,
     note = '',
     deductFromStock = true,
-    source = '단건 공성',
+    source = '단건 계산',
+    executedAtMs,
   }) => {
     const now = Date.now();
+    const recordTimeMs = Number.isFinite(executedAtMs) ? executedAtMs : now;
     const cost = Math.max(0, Math.floor(Number(totalCost) || 0));
     const stockBefore = effectiveCurrentStock;
     const stockAfter = deductFromStock ? Math.max(0, stockBefore - cost) : stockBefore;
 
     const entry = {
       id: `hist-${now}-${Math.random().toString(36).slice(2, 6)}`,
-      executedAtMs: now,
+      executedAtMs: recordTimeMs,
       allianceName: state.allianceName || '우리 동맹',
-      targetLabel: targetLabel || '공성 주둔지',
+      targetLabel: targetLabel || '정철 소모',
       totalCost: cost,
       stockBefore,
       stockAfter,
       note,
       source,
     };
-    setConsumptionHistory((prev) => [entry, ...prev].slice(0, 200));
+    setConsumptionHistory((prev) =>
+      [entry, ...prev]
+        .sort((a, b) => Number(b.executedAtMs || 0) - Number(a.executedAtMs || 0))
+        .slice(0, 200)
+    );
 
     if (deductFromStock) {
       hasUserModifiedRef.current = true;
@@ -801,13 +807,17 @@ export function App() {
     handleRecordConsumption({
       targetLabel: step.cost.presetLabel,
       totalCost: step.cost.totalCost,
-      note: step.cost.isConnected
+      note: step.cost.isAllianceAction
+        ? step.cost.durationHours
+          ? `${step.cost.durationHours}시간 지속`
+          : '동맹 시설 · 비책'
+        : step.cost.isConnected
         ? step.cost.isEnemyZone
           ? '관로 연결 · 타 진영 +50%'
           : '관로 연결'
         : `관로 미연결 ${step.cost.distanceCount}칸${step.cost.isEnemyZone ? ' · 타 진영 +50%' : ''}`,
       deductFromStock: true,
-      source: '연쇄 일정',
+      source: '소모 타임라인',
     });
     updateState({
       events: state.events.filter((ev) => ev.id !== step.id),
@@ -900,7 +910,7 @@ export function App() {
             <span className="badge badge-gold">
               <Shield size={12} /> {SEASON_META.name}
             </span>
-            <span className="badge badge-muted">동맹 공성 주둔지 정철 계산기</span>
+            <span className="badge badge-muted">동맹 정철 운용 · 소모 계산기</span>
           </div>
           <h1 className="brand-title">삼국지: 천하결전 정철 계산기</h1>
         </div>
@@ -1067,7 +1077,7 @@ export function App() {
             onClick={() => updateState({ activeTab: 'single' })}
           >
             <Calculator size={16} />
-            단건 공성 계산
+            단건 정철 계산
           </button>
           <button
             type="button"
@@ -1077,7 +1087,7 @@ export function App() {
             onClick={() => updateState({ activeTab: 'timeline' })}
           >
             <CalendarRange size={16} />
-            연쇄 공성 타임라인 ({simulation.steps.length})
+            정철 소모 타임라인 ({simulation.steps.length})
           </button>
           <button
             type="button"

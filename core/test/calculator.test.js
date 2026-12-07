@@ -17,6 +17,7 @@ import {
   calculateTargetReach,
   computeAutoEtaSchedule,
   findNearestW2Region,
+  formatFullDateTimeKST,
   formatRoadDuration,
   imagePixelToWorld,
   parseMapMarkersText,
@@ -256,7 +257,7 @@ test('simulateTimeline handles no-city transition from step 1 to step 2 and cap 
   assert.equal(sim.steps[2].exceedsCap, true);
 
   const summary = formatTimelineSummary(sim, { allianceName: '테스트맹' });
-  assert.match(summary, /테스트맹 정철 공성 계획/);
+  assert.match(summary, /테스트맹 정철 운용 계획/);
   assert.match(summary, /성지 미보유 기본 소모/);
 });
 
@@ -678,4 +679,9 @@ test('ALLIANCE_ACTION_COSTS and standalone alliance action calculation match W2 
     extraCost: garrison.cost + preach.cost,
   });
   assert.equal(cityWithGarrison.totalCost, 2050);
+
+  const formattedFull = formatFullDateTimeKST(Date.parse('2026-12-07T23:22:00+09:00'));
+  assert.ok(formattedFull.includes('2026'));
+  assert.ok(formattedFull.includes('12'));
+  assert.ok(formattedFull.includes('07'));
 });

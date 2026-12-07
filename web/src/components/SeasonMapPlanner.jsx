@@ -565,8 +565,8 @@ export function SeasonMapPlanner({
       lines.push('');
       lines.push(
         route.canFinishBeforeTarget
-          ? `✅ 공성 비교: 목표 시각(${formatDateTimeKST(route.targetReadyTimeMs)}) 전 도착 가능 (${formatRoadDuration(route.marginMs)} 여유)`
-          : `⚠️ 공성 비교: 목표 시각(${formatDateTimeKST(route.targetReadyTimeMs)})보다 ${formatRoadDuration(Math.abs(route.marginMs))} 늦음 (선출발/조정 필요)`
+          ? `✅ 일정 비교: 목표 시각(${formatDateTimeKST(route.targetReadyTimeMs)}) 전 도착 가능 (${formatRoadDuration(route.marginMs)} 여유)`
+          : `⚠️ 일정 비교: 목표 시각(${formatDateTimeKST(route.targetReadyTimeMs)})보다 ${formatRoadDuration(Math.abs(route.marginMs))} 늦음 (선출발/조정 필요)`
       );
     }
     return lines.join('\n');
@@ -1301,7 +1301,7 @@ export function SeasonMapPlanner({
                     }
                   >
                     <Swords size={13} color="#e5a93c" />
-                    공성 계산기 적용
+                    정철 계산기 적용
                   </button>
                 )}
                 <button
@@ -1902,7 +1902,7 @@ export function SeasonMapPlanner({
             </div>
           </div>
 
-          {/* 단건 공성 계산기 목표 시각과의 비교 및 연동 */}
+          {/* 단건 정철 계산기 목표 시각과의 비교 및 연동 */}
           {hasValidEndpoints && route.hasTargetComparison && (
             <div className={`alert-line num ${route.canFinishBeforeTarget ? 'info' : 'warn'}`}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px' }}>
@@ -1914,12 +1914,12 @@ export function SeasonMapPlanner({
                 <span>
                   {route.canFinishBeforeTarget ? (
                     <>
-                      단건 공성 예정 시각(<strong>{formatDateTimeKST(route.targetReadyTimeMs)}</strong>)보다{' '}
+                      단건 계산 예정 시각(<strong>{formatDateTimeKST(route.targetReadyTimeMs)}</strong>)보다{' '}
                       <strong>{formatRoadDuration(route.marginMs)} 여유</strong> 있게 길작 도착 예상
                     </>
                   ) : (
                     <>
-                      단건 공성 예정 시각(<strong>{formatDateTimeKST(route.targetReadyTimeMs)}</strong>)보다{' '}
+                      단건 계산 예정 시각(<strong>{formatDateTimeKST(route.targetReadyTimeMs)}</strong>)보다{' '}
                       <strong>{formatRoadDuration(Math.abs(route.marginMs))} 늦음</strong> (선출발/맞길작 조정 필요)
                     </>
                   )}
@@ -1931,7 +1931,7 @@ export function SeasonMapPlanner({
                   className="btn btn-sm"
                   onClick={() => onApplyArrivalToSingleSiege(route.estimatedFinishMs)}
                 >
-                  도착 시각으로 단건 공성 맞추기
+                  도착 시각으로 단건 계산 맞추기
                 </button>
               )}
             </div>
