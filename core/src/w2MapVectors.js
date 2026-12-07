@@ -117,21 +117,24 @@ export const W2_TERRAIN_ZONES = [
       [1, 580],
       [440, 580],
       [470, 340],
-      [270, 310],
-      [140, 310],
+      [434, 127],
+      [332, 190],
+      [183, 325],
+      [1, 410],
     ],
   },
   {
     id: 'wuling',
     name: '무릉',
     group: 'south',
-    labelX: 150,
+    labelX: 215,
     labelY: 165,
     points: [
-      [1, 580],
-      [140, 310],
-      [270, 310],
-      [340, 1],
+      [1, 410],
+      [183, 325],
+      [332, 190],
+      [434, 127],
+      [460, 1],
       [1, 1],
     ],
   },
@@ -142,8 +145,8 @@ export const W2_TERRAIN_ZONES = [
     labelX: 590,
     labelY: 165,
     points: [
-      [340, 1],
-      [270, 310],
+      [460, 1],
+      [434, 127],
       [470, 340],
       [780, 250],
       [820, 1],
@@ -243,6 +246,20 @@ export const W2_TERRAIN_ZONES = [
  * 주요 강줄기 경로 (1~1500 좌표계, SVG 백지 지도용 수계)
  */
 export const W2_RIVERS = [
+  {
+    id: 'wuling-west-river',
+    width: 3.0,
+    points: [
+      [111, 1],
+      [112, 7],
+      [117, 26],
+      [126, 65],
+      [180, 120],
+      [255, 158],
+      [332, 190],
+      [410, 240],
+    ],
+  },
   {
     id: 'yangtze-west-north',
     width: 3.4,
@@ -395,6 +412,12 @@ export const W2_TRUNK_ROADS = [
     [1140, 440],
     [1300, 195],
   ],
+];
+
+export const W2_FERRY_LINKS = [
+  { id: 'ferry-wuyang-s', label: '남부 부두', points: [[109, 8], [112, 7], [115, 8]] },
+  { id: 'ferry-wuyang-n', label: '북부 부두', points: [[114, 25], [117, 26], [120, 25]] },
+  { id: 'ferry-taoyuan', label: '도원 나루터', points: [[332, 184], [332, 190], [332, 196]] },
 ];
 
 /**

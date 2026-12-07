@@ -24,32 +24,22 @@ import {
   Upload,
 } from 'lucide-react';
 import {
-  buildRouteTileTicks,
   calculateRoadRoute,
   clampMapCoord,
   DEFAULT_ROAD_TIMING,
   findNearestW2Region,
   formatDateTimeKST,
   formatRoadDuration,
-  getW2TerrainGrid,
-  imagePixelToWorld,
   MAP_MARKER_TYPES,
   parseMapMarkersText,
   ROAD_PACING_MODES,
   SEASON_META,
   SIEGE_TARGET_PRESETS,
-  W2_MAP_META,
-  W2_MOUNTAIN_RIDGES,
   W2_REGIONS,
-  W2_RIVERS,
-  W2_TERRAIN_CELL_TILES,
-  W2_TERRAIN_GRID_SIZE,
-  W2_TERRAIN_ZONES,
-  W2_TRUNK_ROADS,
   W2_VERIFIED_MARKERS,
-  worldToImagePixel,
 } from '@jeongcheol/core';
 import { DateTimePicker } from './DateTimePicker.jsx';
+import { TacticalMapCanvas } from './TacticalMapCanvas.jsx';
 import { renderRoadCardPng } from '../utils/exportCard.js';
 
 const TOOL_MODES = [
@@ -59,37 +49,13 @@ const TOOL_MODES = [
   { id: 'add-marker', label: '거점 기입 (+)', color: '#a78bfa' },
 ];
 
-const CORNER_BADGES = [
-  { label: '북 (1, 1500)', x: 1, y: 1500, anchor: 'middle', dx: 0, dy: -4 },
-  { label: '남 (1500, 1)', x: 1500, y: 1, anchor: 'middle', dx: 0, dy: 12 },
-  { label: '서 (1, 1)', x: 1, y: 1, anchor: 'start', dx: -20, dy: -14 },
-  { label: '동 (1500, 1500)', x: 1500, y: 1500, anchor: 'end', dx: 20, dy: -14 },
+const MAP_CAMERA_PRESETS = [
+  { id: 'w2-all', label: '전체 W2', cx: 750, cy: 750, pxPerTile: 0.45 },
+  { id: 'wuling-all', label: '무릉 전체', cx: 215, cy: 165, pxPerTile: 2.2 },
+  { id: 'wuling-1to1', label: '무릉 1:1 (천릉성)', cx: 145, cy: 94, pxPerTile: 14 },
+  { id: 'ferry-1to1', label: '부두 1:1 (무양↔진양)', cx: 114, cy: 16, pxPerTile: 18 },
+  { id: 'taoyuan-1to1', label: '도원 나루터 1:1', cx: 332, cy: 190, pxPerTile: 16 },
 ];
-
-const ZONE_FILL_BY_GROUP = {
-  north: 'rgba(132, 92, 62, 0.14)',
-  south: 'rgba(52, 114, 96, 0.15)',
-  front: 'rgba(65, 118, 86, 0.17)',
-  core: 'rgba(176, 134, 52, 0.16)',
-};
-
-function pointsToSvgStr(pts) {
-  return pts
-    .map(([x, y]) => {
-      const p = worldToImagePixel(x, y);
-      return `${p.px.toFixed(1)},${p.py.toFixed(1)}`;
-    })
-    .join(' ');
-}
-
-function pointsToPathD(pts) {
-  return pts
-    .map(([x, y], i) => {
-      const p = worldToImagePixel(x, y);
-      return `${i === 0 ? 'M' : 'L'} ${p.px.toFixed(1)} ${p.py.toFixed(1)}`;
-    })
-    .join(' ');
-}
 
 function resolveMatchingPresetId(marker) {
   if (!marker) return null;
@@ -178,26 +144,14 @@ export function SeasonMapPlanner({
   onApplyMarkerToSiege,
   onApplyArrivalToSingleSiege,
 }) {
-  const viewportRef = useRef(null);
-  const svgRef = useRef(null);
-  const dragRef = useRef({
-    active: false,
-    moved: false,
-    startX: 0,
-    startY: 0,
-    origPanX: 0,
-    origPanY: 0,
-  });
-
   const [previewMapOpen, setPreviewMapOpen] = useState(false);
   const isMapLocked = mapLocked && !previewMapOpen;
   const [toolMode, setToolMode] = useState('end');
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [camera, setCamera] = useState({ cx: 215, cy: 165, pxPerTile: 2.2 });
+  const [jumpCoordText, setJumpCoordText] = useState('');
   const [showGrid, setShowGrid] = useState(true);
-  const [showTerrainRef, setShowTerrainRef] = useState(true);
-  const [showVectorOverlay, setShowVectorOverlay] = useState(false);
-  const [showObstacleMask, setShowObstacleMask] = useState(false);
+  const [showTerrainRef, setShowTerrainRef] = useState(false);
+  const [showVectorOverlay, setShowVectorOverlay] = useState(true);
   const [visibleTypes, setVisibleTypes] = useState({
     city: true,
     gate: true,
@@ -219,58 +173,26 @@ export function SeasonMapPlanner({
     name: '',
     type: 'city',
     level: '11',
-    x: 740,
-    y: 745,
+    x: 145,
+    y: 94,
     note: '',
   });
   const [waypointDraft, setWaypointDraft] = useState({ x: '', y: '' });
 
   const patchPlan = (next) => onRoadPlanChange({ ...roadPlan, ...next });
 
-  const clampPan = (nextX, nextY, targetZoom) => {
-    const vp = viewportRef.current;
-    if (!vp || targetZoom <= 1) return { x: 0, y: 0 };
-    const maxOffsetX = (vp.clientWidth * (targetZoom - 1)) / 2 + 45;
-    const maxOffsetY = (vp.clientHeight * (targetZoom - 1)) / 2 + 45;
-    return {
-      x: Math.max(-maxOffsetX, Math.min(maxOffsetX, nextX)),
-      y: Math.max(-maxOffsetY, Math.min(maxOffsetY, nextY)),
-    };
+  const handleJumpCoord = (e) => {
+    e.preventDefault();
+    const m = jumpCoordText.match(/(\d+)\s*[,\s]\s*(\d+)/);
+    if (!m) return;
+    const x = clampMapCoord(Number(m[1]), camera.cx);
+    const y = clampMapCoord(Number(m[2]), camera.cy);
+    setCamera((prev) => ({
+      cx: x,
+      cy: y,
+      pxPerTile: Math.max(prev.pxPerTile, 14),
+    }));
   };
-
-  const applyZoom = (nextZoom, centerWorld = null) => {
-    const clamped = Math.max(1, Math.min(4, Number(nextZoom.toFixed(2))));
-    setZoom(clamped);
-    if (centerWorld && vpWidthOk(viewportRef.current) && clamped > 1) {
-      const vp = viewportRef.current;
-      const px = worldToImagePixel(centerWorld.x, centerWorld.y);
-      const offsetX = (0.5 - px.normX) * vp.clientWidth * (clamped - 1);
-      const offsetY = (0.5 - px.normY) * vp.clientHeight * (clamped - 1);
-      setPan(clampPan(offsetX, offsetY, clamped));
-    } else {
-      setPan((prev) => clampPan(prev.x, prev.y, clamped));
-    }
-  };
-
-  function vpWidthOk(vp) {
-    return Boolean(vp && vp.clientWidth > 0 && vp.clientHeight > 0);
-  }
-
-  useEffect(() => {
-    const el = viewportRef.current;
-    if (!el) return undefined;
-    const onWheel = (e) => {
-      e.preventDefault();
-      const delta = e.deltaY < 0 ? 0.25 : -0.25;
-      setZoom((prevZoom) => {
-        const nextZoom = Math.max(1, Math.min(4, Number((prevZoom + delta).toFixed(2))));
-        setPan((prevPan) => clampPan(prevPan.x, prevPan.y, nextZoom));
-        return nextZoom;
-      });
-    };
-    el.addEventListener('wheel', onWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onWheel);
-  }, []);
 
   const effectiveDepartureMs =
     roadPlan.useLiveDeparture !== false
@@ -303,79 +225,6 @@ export function SeasonMapPlanner({
       }),
     [roadPlan, effectiveDepartureMs, singleResult?.targetTimeMs, mapMarkers, isMapLocked]
   );
-
-  const obstacleOverlayPoints = useMemo(() => {
-    if (!showObstacleMask) return [];
-    const grid = getW2TerrainGrid();
-    const pts = [];
-    for (let gy = 0; gy < W2_TERRAIN_GRID_SIZE; gy += 1) {
-      for (let gx = 0; gx < W2_TERRAIN_GRID_SIZE; gx += 1) {
-        const val = grid[gy * W2_TERRAIN_GRID_SIZE + gx];
-        if (val === 0) continue;
-        const wx = gx * W2_TERRAIN_CELL_TILES + Math.floor(W2_TERRAIN_CELL_TILES / 2);
-        const wy = gy * W2_TERRAIN_CELL_TILES + Math.floor(W2_TERRAIN_CELL_TILES / 2);
-        const p = worldToImagePixel(wx, wy);
-        pts.push({ key: `${gx}-${gy}`, px: p.px, py: p.py, kind: val });
-      }
-    }
-    return pts;
-  }, [showObstacleMask]);
-
-  const clientToWorld = (clientX, clientY) => {
-    const svg = svgRef.current;
-    if (!svg || typeof svg.getScreenCTM !== 'function') return null;
-    const ctm = svg.getScreenCTM();
-    if (!ctm) return null;
-    const pt = svg.createSVGPoint();
-    pt.x = clientX;
-    pt.y = clientY;
-    const local = pt.matrixTransform(ctm.inverse());
-    const world = imagePixelToWorld(local.x, local.y);
-    return {
-      ...world,
-      px: local.x,
-      py: local.y,
-      region: findNearestW2Region(world.x, world.y),
-    };
-  };
-
-  const handlePointerDown = (e) => {
-    if (e.button !== 0) return;
-    dragRef.current = {
-      active: true,
-      moved: false,
-      startX: e.clientX,
-      startY: e.clientY,
-      origPanX: pan.x,
-      origPanY: pan.y,
-    };
-  };
-
-  const handlePointerMove = (e) => {
-    const info = clientToWorld(e.clientX, e.clientY);
-    if (info) setHoverInfo(info);
-
-    if (!dragRef.current.active) return;
-    const dx = e.clientX - dragRef.current.startX;
-    const dy = e.clientY - dragRef.current.startY;
-    if (Math.hypot(dx, dy) > 4) {
-      dragRef.current.moved = true;
-      if (zoom > 1) {
-        setPan(clampPan(dragRef.current.origPanX + dx, dragRef.current.origPanY + dy, zoom));
-      }
-    }
-  };
-
-  const handlePointerUp = (e) => {
-    if (!dragRef.current.active) return;
-    const wasDrag = dragRef.current.moved;
-    dragRef.current.active = false;
-    if (wasDrag) return;
-
-    const picked = clientToWorld(e.clientX, e.clientY);
-    if (!picked || !picked.inBounds) return;
-    applyCoordinatePick({ x: picked.x, y: picked.y });
-  };
 
   const applyCoordinatePick = (pt) => {
     if (toolMode === 'start') {
@@ -440,76 +289,6 @@ export function SeasonMapPlanner({
     setBatchText('');
     setShowBatchImport(false);
   };
-
-  const pixelPoints = useMemo(
-    () => route.points.map((pt) => worldToImagePixel(pt.x, pt.y)),
-    [route.points]
-  );
-
-  const polylineStr = pixelPoints.map((p) => `${p.px.toFixed(1)},${p.py.toFixed(1)}`).join(' ');
-
-  // 화면 픽셀 거리와 줌 배율에 맞춰 눈금 배지가 서로 겹치지 않도록 10/20/25/50/100/200 간격 자동 조절
-  const routeTickDots = useMemo(() => {
-    if (pixelPoints.length < 2 || route.rawTotalTiles <= 0) return [];
-    let totalPxLen = 0;
-    for (let i = 0; i < pixelPoints.length - 1; i += 1) {
-      totalPxLen += Math.hypot(
-        pixelPoints[i + 1].px - pixelPoints[i].px,
-        pixelPoints[i + 1].py - pixelPoints[i].py
-      );
-    }
-    const maxReadableTicks = Math.max(2, Math.floor((totalPxLen * zoom) / 34));
-    const candidates = [10, 20, 25, 50, 100, 200, 300];
-    const step =
-      candidates.find((s) => Math.floor((route.rawTotalTiles - 1) / s) <= maxReadableTicks) ?? 300;
-    return buildRouteTileTicks(route.points, step).map((tk) => ({
-      ...tk,
-      ...worldToImagePixel(tk.x, tk.y),
-    }));
-  }, [pixelPoints, route.points, route.rawTotalTiles, zoom]);
-
-  const terrainZonePolygons = useMemo(
-    () =>
-      W2_TERRAIN_ZONES.map((z) => ({
-        ...z,
-        svgPoints: pointsToSvgStr(z.points),
-        labelPx: worldToImagePixel(z.labelX, z.labelY),
-      })),
-    []
-  );
-
-  const riverPaths = useMemo(
-    () => W2_RIVERS.map((r) => ({ ...r, d: pointsToPathD(r.points) })),
-    []
-  );
-
-  const ridgePaths = useMemo(
-    () => W2_MOUNTAIN_RIDGES.map((r) => ({ ...r, d: pointsToPathD(r.points) })),
-    []
-  );
-
-  const trunkPaths = useMemo(
-    () => W2_TRUNK_ROADS.map((pts, idx) => ({ id: `road-${idx}`, d: pointsToPathD(pts) })),
-    []
-  );
-
-  const outerDiamondPoints = useMemo(
-    () => pointsToSvgStr([[1, 1500], [1500, 1500], [1500, 1], [1, 1]]),
-    []
-  );
-
-  const gridLines = useMemo(() => {
-    const lines = [];
-    for (const v of [300, 600, 900, 1200]) {
-      const xStart = worldToImagePixel(v, 1);
-      const xEnd = worldToImagePixel(v, 1500);
-      lines.push({ id: `vx-${v}`, x1: xStart.px, y1: xStart.py, x2: xEnd.px, y2: xEnd.py });
-      const yStart = worldToImagePixel(1, v);
-      const yEnd = worldToImagePixel(1500, v);
-      lines.push({ id: `vy-${v}`, x1: yStart.px, y1: yStart.py, x2: yEnd.px, y2: yEnd.py });
-    }
-    return lines;
-  }, []);
 
   const filteredMarkers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -667,35 +446,25 @@ export function SeasonMapPlanner({
               className={`chip ${showGrid ? 'active' : ''}`}
               onClick={() => setShowGrid((prev) => !prev)}
             >
-              300격자
+              타일 격자
             </button>
             <button
               type="button"
               className={`chip ${showTerrainRef ? 'active' : ''}`}
-              title="핀·동맹색 제거 W2 지형 지도 배경 켜기/끄기"
+              title="저배율 배경 지형 사진 참고 레이어 켜기/끄기"
               onClick={() => setShowTerrainRef((prev) => !prev)}
             >
               <Layers size={12} style={{ verticalAlign: '-2px', marginRight: 4 }} />
-              지형 지도
+              지형 사진
             </button>
             <button
               type="button"
-              className={`chip ${showObstacleMask ? 'active' : ''}`}
-              title="A* 우회 계산에 쓰이는 산맥·강 장애물 마스크 보기"
-              onClick={() => setShowObstacleMask((prev) => !prev)}
+              className={`chip ${showVectorOverlay ? 'active' : ''}`}
+              title="권역 경계선 표시"
+              onClick={() => setShowVectorOverlay((prev) => !prev)}
             >
-              산·강 마스크
+              권역 경계
             </button>
-            {showTerrainRef && (
-              <button
-                type="button"
-                className={`chip ${showVectorOverlay ? 'active' : ''}`}
-                title="벡터 권역·간선선 겹쳐 보기"
-                onClick={() => setShowVectorOverlay((prev) => !prev)}
-              >
-                벡터 보조
-              </button>
-            )}
           </div>
         </div>
 
@@ -708,7 +477,11 @@ export function SeasonMapPlanner({
                 type="button"
                 className="chip"
                 onClick={() => {
-                  applyZoom(Math.max(1.8, zoom), { x: reg.x, y: reg.y });
+                  setCamera((prev) => ({
+                    cx: reg.x,
+                    cy: reg.y,
+                    pxPerTile: Math.max(prev.pxPerTile, 2.2),
+                  }));
                 }}
               >
                 권역: {reg.name} ({reg.x},{reg.y})
@@ -721,7 +494,11 @@ export function SeasonMapPlanner({
                 className="chip active"
                 onClick={() => {
                   setSelectedMarkerId(mk.id);
-                  applyZoom(Math.max(2, zoom), { x: mk.x, y: mk.y });
+                  setCamera((prev) => ({
+                    cx: mk.x,
+                    cy: mk.y,
+                    pxPerTile: Math.max(prev.pxPerTile, 14),
+                  }));
                 }}
               >
                 {mk.level ? `${mk.level}렙 ` : ''}
@@ -734,8 +511,45 @@ export function SeasonMapPlanner({
           </div>
         )}
 
-        {/* 클릭 도구 & 줌 바 */}
+        {/* 빠른 시점(1:1 확대) · 좌표 이동 · 클릭 도구 · 줌 */}
         <div className="map-toolbar">
+          <div className="chip-row">
+            {MAP_CAMERA_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                className={`chip ${
+                  Math.abs(camera.cx - preset.cx) < 12 &&
+                  Math.abs(camera.cy - preset.cy) < 12 &&
+                  Math.abs(camera.pxPerTile - preset.pxPerTile) < 1.5
+                    ? 'active'
+                    : ''
+                }`}
+                onClick={() =>
+                  setCamera({ cx: preset.cx, cy: preset.cy, pxPerTile: preset.pxPerTile })
+                }
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+
+          <form onSubmit={handleJumpCoord} style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+            <input
+              type="text"
+              className="input num"
+              style={{ width: '108px', padding: '5px 8px', fontSize: '12px' }}
+              placeholder="예: 145, 94"
+              value={jumpCoordText}
+              onChange={(e) => setJumpCoordText(e.target.value)}
+            />
+            <button type="submit" className="btn btn-sm" style={{ padding: '5px 9px' }}>
+              좌표 이동
+            </button>
+          </form>
+        </div>
+
+        <div className="map-toolbar" style={{ marginTop: '-4px' }}>
           <div className="chip-row">
             {TOOL_MODES.map((mode) => (
               <button
@@ -766,480 +580,61 @@ export function SeasonMapPlanner({
             <button
               type="button"
               className="dtp-nudge"
-              title="축소"
-              disabled={zoom <= 1}
-              onClick={() => applyZoom(zoom - 0.5)}
+              title="축소 (마우스 휠 지원)"
+              disabled={camera.pxPerTile <= 0.45}
+              onClick={() =>
+                setCamera((prev) => ({
+                  ...prev,
+                  pxPerTile: Math.max(0.42, prev.pxPerTile / 1.4),
+                }))
+              }
             >
               <Minus size={13} />
             </button>
-            <span className="muted-note num" style={{ minWidth: 42, textAlign: 'center' }}>
-              {Math.round(zoom * 100)}%
+            <span className="muted-note num" style={{ minWidth: '72px', textAlign: 'center' }}>
+              {camera.pxPerTile >= 10 ? '1:1 · ' : ''}
+              {camera.pxPerTile.toFixed(1)}px/칸
             </span>
             <button
               type="button"
               className="dtp-nudge"
-              title="확대"
-              disabled={zoom >= 4}
-              onClick={() => applyZoom(zoom + 0.5)}
+              title="확대 (마우스 휠 지원)"
+              disabled={camera.pxPerTile >= 25}
+              onClick={() =>
+                setCamera((prev) => ({
+                  ...prev,
+                  pxPerTile: Math.min(26, prev.pxPerTile * 1.4),
+                }))
+              }
             >
               <Plus size={13} />
             </button>
-            {zoom > 1 && (
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                title="보기 초기화"
-                onClick={() => {
-                  setZoom(1);
-                  setPan({ x: 0, y: 0 });
-                }}
-              >
-                <RotateCcw size={13} />
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* SVG 백지 전략 지도 */}
-        <div
-          ref={viewportRef}
-          className={`map-viewport ${zoom > 1 ? 'zoomed' : ''}`}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerLeave={() => {
-            dragRef.current.active = false;
-            setHoverInfo(null);
-          }}
-        >
-          <div
-            className="map-stage"
-            style={{
-              transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
-            }}
-          >
-            <svg
-              ref={svgRef}
-              viewBox={`0 0 ${W2_MAP_META.imageWidth} ${W2_MAP_META.imageHeight}`}
-              className="map-svg"
-              aria-label="W2 남군의 봉화 백지 전략 지도"
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              title="무릉 전체 보기"
+              onClick={() => setCamera({ cx: 215, cy: 165, pxPerTile: 2.2 })}
             >
-              <defs>
-                <clipPath id="w2-diamond-clip">
-                  <polygon points={outerDiamondPoints} />
-                </clipPath>
-                <linearGradient id="w2-blank-bg" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="#12211c" />
-                  <stop offset="50%" stopColor="#162820" />
-                  <stop offset="100%" stopColor="#111d1b" />
-                </linearGradient>
-              </defs>
-
-              {/* 마름모 월드 배경 (순수 백지 전술판) */}
-              <polygon
-                points={outerDiamondPoints}
-                fill="url(#w2-blank-bg)"
-                stroke="rgba(229, 169, 60, 0.55)"
-                strokeWidth={1.6 / zoom}
-              />
-
-              {/* 핀·동맹색 제거 W2 지형 지도 레이어 (기본 ON) */}
-              {showTerrainRef && (
-                <image
-                  href={W2_MAP_META.imagePath}
-                  x="0"
-                  y="0"
-                  width={W2_MAP_META.imageWidth}
-                  height={W2_MAP_META.imageHeight}
-                  opacity="0.94"
-                  clipPath="url(#w2-diamond-clip)"
-                />
-              )}
-
-              {/* 클리핑된 지형/격자/마스크 레이어 */}
-              <g clipPath="url(#w2-diamond-clip)">
-                {/* 순수 벡터 모드이거나 벡터 보조 ON일 때 권역·도로·산·강 벡터 표시 */}
-                {(!showTerrainRef || showVectorOverlay) && (
-                  <>
-                    {terrainZonePolygons.map((z) => (
-                      <polygon
-                        key={z.id}
-                        points={z.svgPoints}
-                        fill={ZONE_FILL_BY_GROUP[z.group] || 'rgba(56, 98, 76, 0.14)'}
-                        stroke="rgba(203, 213, 225, 0.22)"
-                        strokeWidth={0.9 / Math.sqrt(zoom)}
-                        strokeDasharray="4 3"
-                      />
-                    ))}
-
-                    {trunkPaths.map((road) => (
-                      <path
-                        key={road.id}
-                        d={road.d}
-                        fill="none"
-                        stroke="rgba(214, 198, 165, 0.24)"
-                        strokeWidth={2 / Math.sqrt(zoom)}
-                        strokeDasharray="2 2"
-                      />
-                    ))}
-
-                    {ridgePaths.map((ridge) => (
-                      <path
-                        key={ridge.id}
-                        d={ridge.d}
-                        fill="none"
-                        stroke="rgba(120, 113, 108, 0.55)"
-                        strokeWidth={5.5 / Math.sqrt(zoom)}
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                    ))}
-
-                    {riverPaths.map((river) => (
-                      <g key={river.id}>
-                        <path
-                          d={river.d}
-                          fill="none"
-                          stroke="rgba(14, 116, 144, 0.45)"
-                          strokeWidth={(river.width + 2.2) / Math.sqrt(zoom)}
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                        <path
-                          d={river.d}
-                          fill="none"
-                          stroke="#38bdf8"
-                          strokeWidth={river.width / Math.sqrt(zoom)}
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          opacity="0.72"
-                        />
-                      </g>
-                    ))}
-
-                    {terrainZonePolygons.map((z) => (
-                      <text
-                        key={`lbl-${z.id}`}
-                        x={z.labelPx.px}
-                        y={z.labelPx.py}
-                        fill="rgba(226, 232, 240, 0.68)"
-                        fontSize={11 / Math.sqrt(zoom)}
-                        fontWeight="800"
-                        textAnchor="middle"
-                        dominantBaseline="middle"
-                        pointerEvents="none"
-                      >
-                        {z.name}
-                      </text>
-                    ))}
-                  </>
-                )}
-
-                {/* 300타일 좌표 격자 */}
-                {showGrid &&
-                  gridLines.map((line) => (
-                    <line
-                      key={line.id}
-                      x1={line.x1}
-                      y1={line.y1}
-                      x2={line.x2}
-                      y2={line.y2}
-                      stroke="rgba(251, 211, 125, 0.18)"
-                      strokeWidth={0.75 / zoom}
-                      strokeDasharray="2 3"
-                    />
-                  ))}
-
-                {/* A* 산맥·강 장애물 추출 마스크 시각화 */}
-                {showObstacleMask &&
-                  obstacleOverlayPoints.map((pt) => (
-                    <circle
-                      key={`obs-${pt.key}`}
-                      cx={pt.px}
-                      cy={pt.py}
-                      r={1.15 / Math.sqrt(zoom)}
-                      fill={pt.kind === 2 ? 'rgba(56, 189, 248, 0.78)' : 'rgba(248, 113, 113, 0.78)'}
-                      pointerEvents="none"
-                    />
-                  ))}
-              </g>
-
-              {/* 4개 끝점 좌표 표시 */}
-              {showGrid &&
-                CORNER_BADGES.map((corner) => {
-                  const p = worldToImagePixel(corner.x, corner.y);
-                  return (
-                    <text
-                      key={corner.label}
-                      x={p.px + (corner.dx || 0)}
-                      y={p.py + (corner.dy || 0)}
-                      fill="#94a3b8"
-                      fontSize={9 / Math.sqrt(zoom)}
-                      fontWeight="700"
-                      textAnchor={corner.anchor}
-                      pointerEvents="none"
-                    >
-                      {corner.label}
-                    </text>
-                  );
-                })}
-
-              {/* 등록된 성지·관문·요충지·부두 마커 */}
-              {filteredMarkers.map((mk) => {
-                const p = worldToImagePixel(mk.x, mk.y);
-                const meta = MAP_MARKER_TYPES.find((t) => t.id === mk.type) ?? MAP_MARKER_TYPES[0];
-                const isSelected = mk.id === selectedMarkerId;
-                const inv = 1 / Math.sqrt(zoom);
-                const size = (isSelected ? 6.6 : zoom >= 1.5 ? 5.2 : 4.2) * inv;
-                const showMarkerLabel =
-                  isSelected ||
-                  zoom >= 1.45 ||
-                  mk.type === 'gate' ||
-                  (mk.type === 'city' && Number(mk.level) >= 15);
-                return (
-                  <g
-                    key={mk.id}
-                    style={{ cursor: 'pointer' }}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onPointerUp={(e) => {
-                      e.stopPropagation();
-                      setSelectedMarkerId(mk.id);
-                    }}
-                  >
-                    {/* 우리 동맹 점령 링 또는 선택 하이라이트 */}
-                    {(mk.owned || isSelected) && (
-                      <circle
-                        cx={p.px}
-                        cy={p.py}
-                        r={size + 3.2 * inv}
-                        fill="none"
-                        stroke={mk.owned ? '#34d399' : '#ffffff'}
-                        strokeWidth={1.4 * inv}
-                        strokeDasharray={mk.owned ? undefined : '2 2'}
-                      />
-                    )}
-
-                    {/* 유형별 도형: 성지(마름모) / 관문(사각) / 요충지(육각-원) / 부두·산길(원) */}
-                    {mk.type === 'city' ? (
-                      <polygon
-                        points={`${p.px},${p.py - size} ${p.px + size},${p.py} ${p.px},${p.py + size} ${p.px - size},${p.py}`}
-                        fill="#1e1b18"
-                        stroke={meta.color}
-                        strokeWidth={1.6 * inv}
-                      />
-                    ) : mk.type === 'gate' ? (
-                      <rect
-                        x={p.px - size * 0.85}
-                        y={p.py - size * 0.85}
-                        width={size * 1.7}
-                        height={size * 1.7}
-                        rx={2 * inv}
-                        fill="#1e1633"
-                        stroke={meta.color}
-                        strokeWidth={1.6 * inv}
-                      />
-                    ) : (
-                      <circle
-                        cx={p.px}
-                        cy={p.py}
-                        r={size * 0.9}
-                        fill="#0f1e28"
-                        stroke={meta.color}
-                        strokeWidth={1.6 * inv}
-                      />
-                    )}
-
-                    <text
-                      x={p.px}
-                      y={p.py + 0.5 * inv}
-                      fill={meta.color}
-                      fontSize={(zoom >= 1.5 || isSelected ? 7.0 : 5.8) * inv}
-                      fontWeight="900"
-                      textAnchor="middle"
-                      dominantBaseline="middle"
-                    >
-                      {mk.level ? String(mk.level) : meta.short}
-                    </text>
-
-                    {/* 마커 이름표 (100% 전체 보기에서는 주요 거점·관문·선택 마커만 표시해 겹침 방지) */}
-                    {showMarkerLabel && (
-                      <text
-                        x={p.px}
-                        y={p.py + size + 7 * inv}
-                        fill={isSelected ? '#ffffff' : '#e2e8f0'}
-                        fontSize={7.6 * inv}
-                        fontWeight={isSelected ? '800' : '700'}
-                        textAnchor="middle"
-                        paintOrder="stroke"
-                        stroke="#090d14"
-                        strokeWidth={2.4 * inv}
-                      >
-                        {mk.name}
-                      </text>
-                    )}
-                    <title>{`${mk.name} (${mk.x}, ${mk.y}) · ${meta.label}${
-                      mk.level ? ` ${mk.level}렙` : ''
-                    }`}</title>
-                  </g>
-                );
-              })}
-
-              {/* 길작 경로 선 및 10칸 단위 눈금 마커 */}
-              {pixelPoints.length >= 2 && (
-                <g pointerEvents="none">
-                  <polyline
-                    points={polylineStr}
-                    fill="none"
-                    stroke="#090d14"
-                    strokeWidth={4.2 / zoom}
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    opacity="0.75"
-                  />
-                  <polyline
-                    points={polylineStr}
-                    fill="none"
-                    stroke="#fbd37d"
-                    strokeWidth={2 / zoom}
-                    strokeDasharray={`${4.5 / zoom} ${3 / zoom}`}
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-
-                  {/* 10칸 간격 경로 눈금 */}
-                  {routeTickDots.map((tk) => {
-                    const inv = 1 / Math.sqrt(zoom);
-                    const label = String(tk.tileIndex);
-                    const rw = Math.max(15, label.length * 5.2 + 5) * inv;
-                    const rh = 11 * inv;
-                    return (
-                      <g key={`rtk-${tk.tileIndex}`}>
-                        <rect
-                          x={tk.px - rw / 2}
-                          y={tk.py - rh / 2}
-                          width={rw}
-                          height={rh}
-                          rx={rh / 2}
-                          fill="#111827"
-                          stroke="#e5a93c"
-                          strokeWidth={0.9 * inv}
-                        />
-                        <text
-                          x={tk.px}
-                          y={tk.py + 0.5 * inv}
-                          fill="#fde68a"
-                          fontSize={7.2 * inv}
-                          fontWeight="800"
-                          textAnchor="middle"
-                          dominantBaseline="middle"
-                        >
-                          {label}
-                        </text>
-                      </g>
-                    );
-                  })}
-                </g>
-              )}
-
-              {/* 자동 산·강 우회 꺾임점 (A*) */}
-              {route.autoDetourWaypoints?.map((wp, idx) => {
-                const p = worldToImagePixel(wp.x, wp.y);
-                const inv = 1 / Math.sqrt(zoom);
-                return (
-                  <g key={`auto-wp-${idx}`} pointerEvents="none">
-                    <circle
-                      cx={p.px}
-                      cy={p.py}
-                      r={2.8 * inv}
-                      fill="#090d14"
-                      stroke="#fbbf24"
-                      strokeWidth={1.3 * inv}
-                    />
-                  </g>
-                );
-              })}
-
-              {/* 수동 우회 경유점 마커 */}
-              {route.waypoints.map((wp, idx) => {
-                const p = worldToImagePixel(wp.x, wp.y);
-                const inv = 1 / Math.sqrt(zoom);
-                return (
-                  <g key={`wp-${idx}`} pointerEvents="none">
-                    <circle
-                      cx={p.px}
-                      cy={p.py}
-                      r={6.2 * inv}
-                      fill="#0c192c"
-                      stroke="#38bdf8"
-                      strokeWidth={1.8 * inv}
-                    />
-                    <text
-                      x={p.px}
-                      y={p.py + 0.5 * inv}
-                      fill="#7dd3fc"
-                      fontSize={8 * inv}
-                      fontWeight="800"
-                      textAnchor="middle"
-                      dominantBaseline="middle"
-                    >
-                      {idx + 1}
-                    </text>
-                  </g>
-                );
-              })}
-
-              {/* 출발 마커 */}
-              {pixelPoints[0] && (
-                <g pointerEvents="none">
-                  <circle
-                    cx={pixelPoints[0].px}
-                    cy={pixelPoints[0].py}
-                    r={7.5 / Math.sqrt(zoom)}
-                    fill="#064e3b"
-                    stroke="#34d399"
-                    strokeWidth={2 / Math.sqrt(zoom)}
-                  />
-                  <text
-                    x={pixelPoints[0].px}
-                    y={pixelPoints[0].py + 0.5 / Math.sqrt(zoom)}
-                    fill="#ecfdf5"
-                    fontSize={8.8 / Math.sqrt(zoom)}
-                    fontWeight="800"
-                    textAnchor="middle"
-                    dominantBaseline="middle"
-                  >
-                    출
-                  </text>
-                </g>
-              )}
-
-              {/* 목표 마커 */}
-              {pixelPoints[pixelPoints.length - 1] && (
-                <g pointerEvents="none">
-                  <circle
-                    cx={pixelPoints[pixelPoints.length - 1].px}
-                    cy={pixelPoints[pixelPoints.length - 1].py}
-                    r={8 / Math.sqrt(zoom)}
-                    fill="#78350f"
-                    stroke="#fbd37d"
-                    strokeWidth={2.2 / Math.sqrt(zoom)}
-                  />
-                  <text
-                    x={pixelPoints[pixelPoints.length - 1].px}
-                    y={pixelPoints[pixelPoints.length - 1].py + 0.5 / Math.sqrt(zoom)}
-                    fill="#fffbeb"
-                    fontSize={9 / Math.sqrt(zoom)}
-                    fontWeight="800"
-                    textAnchor="middle"
-                    dominantBaseline="middle"
-                  >
-                    목
-                  </text>
-                </g>
-              )}
-            </svg>
+              <RotateCcw size={13} />
+            </button>
           </div>
         </div>
+
+        {/* 2x Retina 고해상도 HTML5 Canvas 전술 지도 */}
+        <TacticalMapCanvas
+          camera={camera}
+          onCameraChange={setCamera}
+          markers={filteredMarkers}
+          selectedMarkerId={selectedMarkerId}
+          onSelectMarker={(mk) => setSelectedMarkerId(mk.id)}
+          route={{ ...route, hasRoute: hasValidEndpoints }}
+          toolMode={toolMode}
+          showGrid={showGrid}
+          showTerrainRef={showTerrainRef}
+          showVectorOverlay={showVectorOverlay}
+          onCanvasClickWorld={applyCoordinatePick}
+          onHoverWorld={setHoverInfo}
+        />
 
         {/* 지도 하단 실시간 좌표 HUD */}
         <div className="map-hud num">
@@ -1260,7 +655,7 @@ export function SeasonMapPlanner({
           <div className="marker-detail-card">
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '7px' }}>
-                <strong style={{ fontSize: '14.5px', color: '#f8fafc' }}>{selectedMarker.name}</strong>
+                <strong style={{ fontSize: '14.5px', color: 'var(--text-primary)' }}>{selectedMarker.name}</strong>
                 <span className="badge badge-gold num">
                   {MAP_MARKER_TYPES.find((t) => t.id === selectedMarker.type)?.label || '거점'}
                   {selectedMarker.level ? ` Lv.${selectedMarker.level}` : ''}
@@ -1976,13 +1371,14 @@ export function SeasonMapPlanner({
                     (m) => m.id === 'mk-wuling-wuyang' || m.name === '무양'
                   );
                   setPreviewMapOpen(true);
+                  setCamera({ cx: 215, cy: 165, pxPerTile: 2.2 });
                   if (wuyang) {
                     setSelectedMarkerId(wuyang.id);
                   }
                 }}
               >
                 <MapIcon size={14} className="icon-gold" />
-                구현 예시 열기 (실측: 무양 46,49)
+                구현 예시 열기 (무릉 1:1 고해상도 줌)
               </button>
             </div>
             <p className="muted-note" style={{ lineHeight: 1.65 }}>
@@ -2024,7 +1420,7 @@ export function SeasonMapPlanner({
   }
 
   return (
-    <div className="map-planner-grid">
+    <div className="map-planner-wide">
       {mapSection}
       {roadCalculatorCard}
     </div>
