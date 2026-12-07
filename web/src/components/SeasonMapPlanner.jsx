@@ -52,6 +52,7 @@ const TOOL_MODES = [
 const MAP_CAMERA_PRESETS = [
   { id: 'w2-all', label: '전체 W2', cx: 750, cy: 750, pxPerTile: 0.45 },
   { id: 'wuling-all', label: '무릉 전체', cx: 215, cy: 165, pxPerTile: 2.2 },
+  { id: 'wuyang-detail', label: '무양 지형 (3장 재현)', cx: 76, cy: 62, pxPerTile: 4.4 },
   { id: 'wuling-1to1', label: '무릉 1:1 (천릉성)', cx: 145, cy: 94, pxPerTile: 14 },
   { id: 'ferry-1to1', label: '부두 1:1 (무양↔진양)', cx: 114, cy: 16, pxPerTile: 18 },
   { id: 'taoyuan-1to1', label: '도원 나루터 1:1', cx: 332, cy: 190, pxPerTile: 16 },

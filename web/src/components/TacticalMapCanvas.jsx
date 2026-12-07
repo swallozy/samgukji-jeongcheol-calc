@@ -8,6 +8,7 @@ import {
   W2_MOUNTAIN_RIDGES,
   W2_RIVERS,
   W2_TERRAIN_ZONES,
+  W2_TRUNK_ROADS,
 } from '@jeongcheol/core';
 
 const SQRT2 = Math.SQRT2;
@@ -285,6 +286,41 @@ export function TacticalMapCanvas({
       }
     }
 
+    // World map outer border (1..1500)
+    const pCorner00 = worldToScreen(1, 1, camera, cssW, cssH);
+    const pCorner01 = worldToScreen(1, 1500, camera, cssW, cssH);
+    const pCorner11 = worldToScreen(1500, 1500, camera, cssW, cssH);
+    const pCorner10 = worldToScreen(1500, 1, camera, cssW, cssH);
+    ctx.beginPath();
+    ctx.moveTo(pCorner00.sx, pCorner00.sy);
+    ctx.lineTo(pCorner01.sx, pCorner01.sy);
+    ctx.lineTo(pCorner11.sx, pCorner11.sy);
+    ctx.lineTo(pCorner10.sx, pCorner10.sy);
+    ctx.closePath();
+    ctx.strokeStyle = 'rgba(226, 232, 240, 0.48)';
+    ctx.lineWidth = camera.pxPerTile >= 3 ? 2.4 : 1.4;
+    ctx.stroke();
+
+    // Dirt / Trunk Roads
+    W2_TRUNK_ROADS.forEach((road) => {
+      if (!road || road.length < 2) return;
+      ctx.beginPath();
+      road.forEach(([x, y], i) => {
+        const p = worldToScreen(x, y, camera, cssW, cssH);
+        if (i === 0) ctx.moveTo(p.sx, p.sy);
+        else ctx.lineTo(p.sx, p.sy);
+      });
+      const roadW = Math.max(2, Math.min(9, camera.pxPerTile * 0.55));
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(214, 179, 118, 0.28)';
+      ctx.lineWidth = roadW + 3;
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(229, 196, 134, 0.62)';
+      ctx.lineWidth = roadW;
+      ctx.stroke();
+    });
+
     // Rivers
     W2_RIVERS.forEach((river) => {
       ctx.beginPath();
@@ -306,7 +342,7 @@ export function TacticalMapCanvas({
       ctx.globalAlpha = 1;
     });
 
-    // Mountain ridges
+    // Mountain ridges (multi-pass dark base + rock ridge spine)
     W2_MOUNTAIN_RIDGES.forEach((ridge) => {
       ctx.beginPath();
       ridge.points.forEach(([x, y], i) => {
@@ -314,10 +350,17 @@ export function TacticalMapCanvas({
         if (i === 0) ctx.moveTo(p.sx, p.sy);
         else ctx.lineTo(p.sx, p.sy);
       });
+      const ridgeW = Math.max(4.5, 3.4 * Math.sqrt(camera.pxPerTile));
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.42)';
-      ctx.lineWidth = Math.max(4, 3.2 * Math.sqrt(camera.pxPerTile));
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.68)';
+      ctx.lineWidth = ridgeW + 4;
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.56)';
+      ctx.lineWidth = ridgeW;
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.36)';
+      ctx.lineWidth = Math.max(1.2, ridgeW * 0.28);
       ctx.stroke();
     });
 
