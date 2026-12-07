@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { formatDateTimeKST, formatDuration, SEASON_META } from '@jeongcheol/core';
 import { DateTimePicker } from './DateTimePicker.jsx';
+import { ConsumptionHistorySection } from './ConsumptionHistorySection.jsx';
 import { getNextClockHourMs } from '../utils/time.js';
 
 function formatCountdownMmSs(ms) {
@@ -51,6 +52,10 @@ export function StatusPanel({
   targetCheckTimeMs,
   onTargetCheckTimeChange,
   stockAtTime,
+  history = [],
+  onAddManualHistory,
+  onRemoveHistoryItem,
+  onClearHistory,
 }) {
   const [forecastMode, setForecastMode] = useState('amount-to-time');
   const [copiedForecast, setCopiedForecast] = useState(false);
@@ -614,6 +619,14 @@ export function StatusPanel({
           </div>
         )}
       </div>
+
+      <ConsumptionHistorySection
+        allianceName={allianceName}
+        history={history}
+        onAddManualHistory={onAddManualHistory}
+        onRemoveHistoryItem={onRemoveHistoryItem}
+        onClearHistory={onClearHistory}
+      />
         </>
       )}
     </section>

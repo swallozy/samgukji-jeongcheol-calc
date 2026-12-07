@@ -37,10 +37,9 @@ import { TimelinePlanner } from './components/TimelinePlanner.jsx';
 import { ShareSummaryCard } from './components/ShareSummaryCard.jsx';
 import { ReferenceModal } from './components/ReferenceModal.jsx';
 import { SeasonMapPlanner } from './components/SeasonMapPlanner.jsx';
-import { PresetsHistoryPanel } from './components/PresetsHistoryPanel.jsx';
+import { PresetDropdown } from './components/PresetDropdown.jsx';
 import { decodeShareState, encodeShareState } from './utils/shareLink.js';
 import {
-  BUILTIN_PRESETS,
   clearRecoverableDraft,
   extractPresetSnapshot,
   loadConsumptionHistory,
@@ -202,7 +201,7 @@ function normalizeLoadedState(parsed, fresh) {
         : fresh.allianceName,
     routeName:
       typeof parsed.routeName === 'string' ? parsed.routeName.slice(0, 60) : fresh.routeName,
-    activeTab: ['single', 'timeline', 'map', 'presets'].includes(parsed.activeTab)
+    activeTab: ['single', 'timeline', 'map'].includes(parsed.activeTab)
       ? parsed.activeTab
       : fresh.activeTab,
     baseHourlyRate: Number.isFinite(Number(parsed.baseHourlyRate))
@@ -292,6 +291,7 @@ export function App() {
   const [state, setState] = useState(initialContext.state);
   const [theme, setTheme] = useState(loadTheme);
   const [userPresets, setUserPresets] = useState(loadUserPresets);
+  const [activePresetId, setActivePresetId] = useState(null);
   const [consumptionHistory, setConsumptionHistory] = useState(loadConsumptionHistory);
   const [showShareBanner, setShowShareBanner] = useState(initialContext.openedFromShare);
   const [recoverableDraft, setRecoverableDraft] = useState(initialContext.recoverableDraft);
@@ -745,6 +745,7 @@ export function App() {
     hasUserModifiedRef.current = false;
     clearRecoverableDraft();
     setRecoverableDraft(null);
+    setActivePresetId(null);
     setLiveNowMs(now);
     setShowShareBanner(false);
     if (window.location.search) {
@@ -833,6 +834,7 @@ export function App() {
       snapshot: extractPresetSnapshot(state),
     };
     setUserPresets((prev) => [created, ...prev].slice(0, 50));
+    setActivePresetId(created.id);
   };
 
   const handleApplyPreset = (preset) => {
@@ -841,11 +843,13 @@ export function App() {
     setLiveNowMs(now);
     setShowShareBanner(false);
     setRecoverableDraft(null);
+    setActivePresetId(preset.id);
     if (window.location.search) {
       window.history.replaceState({}, '', window.location.pathname);
     }
     const materialized = materializePresetState(preset, createInitialState(now), now);
-    setState(normalizeLoadedState({ ...materialized, activeTab: 'single' }, createInitialState(now)));
+    const keepTab = ['single', 'timeline', 'map'].includes(state.activeTab) ? state.activeTab : 'single';
+    setState(normalizeLoadedState({ ...materialized, activeTab: keepTab }, createInitialState(now)));
   };
 
   const handleCopyPresetLink = async (preset) => {
@@ -925,6 +929,20 @@ export function App() {
               placeholder="동맹명 입력"
             />
           </label>
+          <PresetDropdown
+            currentState={state}
+            userPresets={userPresets}
+            activePresetId={activePresetId}
+            history={consumptionHistory}
+            onSaveCurrentAsPreset={handleSaveCurrentAsPreset}
+            onApplyPreset={handleApplyPreset}
+            onDeletePreset={(id) => {
+              setUserPresets((prev) => prev.filter((item) => item.id !== id));
+              if (activePresetId === id) setActivePresetId(null);
+            }}
+            onCopyPresetLink={handleCopyPresetLink}
+            onImportPresetsJson={handleImportPresetsJson}
+          />
           <button type="button" className="btn btn-gold" onClick={handleCopyShareLink}>
             {copiedLink ? <Check size={15} /> : <Link2 size={15} />}
             {copiedLink ? '공유 링크 복사됨!' : '상태 링크 복사'}
@@ -932,15 +950,6 @@ export function App() {
           <button type="button" className="btn" onClick={() => setRefOpen(true)}>
             <BookOpen size={15} />
             W2 기준표 · 편집
-          </button>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            title={theme === 'dark' ? '화이트(라이트) 모드로 전환' : '다크 모드로 전환'}
-            onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
-          >
-            {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
-            {theme === 'dark' ? '라이트' : '다크'}
           </button>
           <button type="button" className="btn btn-ghost" onClick={handleResetAll}>
             <RotateCcw size={15} />
@@ -1043,6 +1052,12 @@ export function App() {
             updateState({ targetCheckTimeMs: Math.max(effectiveBaseTimeMs, targetCheckTimeMs) })
           }
           stockAtTime={stockAtTime}
+          history={consumptionHistory}
+          onAddManualHistory={handleRecordConsumption}
+          onRemoveHistoryItem={(id) =>
+            setConsumptionHistory((prev) => prev.filter((item) => item.id !== id))
+          }
+          onClearHistory={() => setConsumptionHistory([])}
         />
 
         <IronworksPlanner
@@ -1102,16 +1117,6 @@ export function App() {
           <button
             type="button"
             role="tab"
-            aria-selected={state.activeTab === 'presets'}
-            className={`tab-btn ${state.activeTab === 'presets' ? 'active' : ''}`}
-            onClick={() => updateState({ activeTab: 'presets' })}
-          >
-            <Bookmark size={16} />
-            이력 · 프리셋 ({consumptionHistory.length})
-          </button>
-          <button
-            type="button"
-            role="tab"
             aria-disabled="true"
             disabled
             className="tab-btn"
@@ -1159,27 +1164,6 @@ export function App() {
                 },
               })
             }
-          />
-        </div>
-      ) : state.activeTab === 'presets' ? (
-        <div style={{ marginTop: '16px' }}>
-          <PresetsHistoryPanel
-            currentState={state}
-            builtinPresets={BUILTIN_PRESETS}
-            userPresets={userPresets}
-            onSaveCurrentAsPreset={handleSaveCurrentAsPreset}
-            onApplyPreset={handleApplyPreset}
-            onDeletePreset={(id) =>
-              setUserPresets((prev) => prev.filter((item) => item.id !== id))
-            }
-            onCopyPresetLink={handleCopyPresetLink}
-            onImportPresetsJson={handleImportPresetsJson}
-            history={consumptionHistory}
-            onAddManualHistory={handleRecordConsumption}
-            onRemoveHistoryItem={(id) =>
-              setConsumptionHistory((prev) => prev.filter((item) => item.id !== id))
-            }
-            onClearHistory={() => setConsumptionHistory([])}
           />
         </div>
       ) : (
@@ -1242,6 +1226,16 @@ export function App() {
         onUpdateRules={(rules) => updateState({ rules })}
         onResetRules={() => updateState({ rules: createDefaultRules() })}
       />
+
+      <button
+        type="button"
+        className="btn theme-float-btn"
+        title={theme === 'dark' ? '화이트(라이트) 모드로 전환' : '다크 모드로 전환'}
+        onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+      >
+        {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+        <span>{theme === 'dark' ? '라이트 모드' : '다크 모드'}</span>
+      </button>
     </div>
   );
 }

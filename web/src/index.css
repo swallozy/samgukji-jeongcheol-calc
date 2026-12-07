@@ -109,12 +109,12 @@ input[type='number'] {
 .app-shell {
   max-width: 1260px;
   margin: 0 auto;
-  padding: 24px 22px 72px;
+  padding: 24px 22px 84px;
 }
 
 @media (max-width: 600px) {
   .app-shell {
-    padding: 14px 12px 52px;
+    padding: 14px 12px 76px;
   }
 }
 
@@ -1901,4 +1901,108 @@ input[type='datetime-local']::-webkit-calendar-picker-indicator:hover {
 
 :root[data-theme='light'] .map-search-results {
   background: #f8fafc;
+}
+
+/* Topbar Preset Dropdown & Bottom-Right Theme Pill */
+.preset-dropdown-wrap {
+  position: relative;
+}
+
+.btn.active {
+  border-color: var(--border-gold);
+  background: linear-gradient(180deg, rgba(240, 179, 66, 0.14), rgba(26, 26, 30, 0.96));
+}
+
+.preset-dropdown-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: min(440px, 92vw);
+  max-height: 72vh;
+  overflow-y: auto;
+  z-index: 90;
+  padding: 14px;
+  border-radius: var(--radius-md);
+  background: rgba(18, 18, 22, 0.98);
+  border: 1px solid var(--border-gold);
+  box-shadow: 0 22px 50px rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(16px);
+}
+
+@media (max-width: 720px) {
+  .preset-dropdown-panel {
+    position: fixed;
+    top: 80px;
+    left: 14px;
+    right: 14px;
+    width: auto;
+  }
+}
+
+.preset-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border-subtle);
+  cursor: pointer;
+  transition: border-color 0.16s var(--ease-ui), background 0.16s var(--ease-ui);
+}
+
+.preset-row:hover {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: var(--border-strong);
+}
+
+.preset-row.active {
+  background: rgba(240, 179, 66, 0.1);
+  border-color: var(--border-gold);
+}
+
+.theme-float-btn {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 60;
+  border-radius: 999px;
+  padding: 9px 15px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48);
+  backdrop-filter: blur(12px);
+}
+
+:root[data-theme='light'] .btn.active {
+  background: #fef3c7;
+  border-color: rgba(180, 83, 9, 0.45);
+  color: #78350f;
+}
+
+:root[data-theme='light'] .preset-dropdown-panel {
+  background: #ffffff;
+  border-color: rgba(180, 83, 9, 0.42);
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.22);
+}
+
+:root[data-theme='light'] .preset-row {
+  background: #f8fafc;
+  border-color: rgba(15, 23, 42, 0.14);
+}
+
+:root[data-theme='light'] .preset-row:hover {
+  background: #f1f5f9;
+  border-color: rgba(15, 23, 42, 0.28);
+}
+
+:root[data-theme='light'] .preset-row.active {
+  background: #fffbeb;
+  border-color: rgba(180, 83, 9, 0.45);
+}
+
+:root[data-theme='light'] .theme-float-btn {
+  background: rgba(255, 255, 255, 0.94);
+  border-color: rgba(15, 23, 42, 0.2);
+  color: #0f172a;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
 }
