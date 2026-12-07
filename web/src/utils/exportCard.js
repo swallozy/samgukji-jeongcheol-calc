@@ -131,11 +131,11 @@ function getPenaltyTag(cost) {
 }
 
 /**
- * 1320px(2x Retina) 모던 전술형 공성 정철 결과 카드를 Canvas에 그려 DataURL과 Blob을 반환합니다.
+ * 1320px(2x Retina) 모던 전술형 정철 소모 결과 카드를 Canvas에 그려 DataURL과 Blob을 반환합니다.
  */
 export async function renderSiegeCardPng({
   theme = 'dark',
-  title = '공성 정철 계획',
+  title = '정철 소모 계획',
   subtitle = SEASON_META.name,
   baseTimeLabel = '',
   currentStock = 0,
@@ -243,7 +243,7 @@ export async function renderSiegeCardPng({
   ctx.textAlign = 'right';
   ctx.fillStyle = palette.cost;
   ctx.font = `700 12.5px ${font}`;
-  ctx.fillText(`총 ${steps.length}건 공성 일정`, cardX + cardW - 24, statsY + statsBarHeight / 2);
+  ctx.fillText(`총 ${steps.length}건 일정`, cardX + cardW - 24, statsY + statsBarHeight / 2);
 
   // Steps list
   let y = statsY + statsBarHeight;
@@ -251,7 +251,7 @@ export async function renderSiegeCardPng({
     ctx.fillStyle = palette.muted;
     ctx.font = `500 14px ${font}`;
     ctx.textAlign = 'center';
-    ctx.fillText('등록된 공성 일정이 없습니다.', width / 2, y + 36);
+    ctx.fillText('등록된 정철 소모 일정이 없습니다.', width / 2, y + 36);
     y += 72;
   } else {
     steps.forEach((step, idx) => {
@@ -707,8 +707,8 @@ export async function renderRoadCardPng({
   ctx.font = `600 12px ${font}`;
   const footerNote = route.hasTargetComparison
     ? route.canFinishBeforeTarget
-      ? `✅ 공성 예정(${formatDateTimeKST(route.targetReadyTimeMs)})보다 ${formatRoadDuration(route.marginMs)} 여유`
-      : `⚠️ 공성 예정(${formatDateTimeKST(route.targetReadyTimeMs)})보다 ${formatRoadDuration(Math.abs(route.marginMs))} 늦음`
+      ? `✅ 단건 예정(${formatDateTimeKST(route.targetReadyTimeMs)})보다 ${formatRoadDuration(route.marginMs)} 여유`
+      : `⚠️ 단건 예정(${formatDateTimeKST(route.targetReadyTimeMs)})보다 ${formatRoadDuration(Math.abs(route.marginMs))} 늦음`
     : '02:00~09:00 KST 야간 점령 ×3배 자동 반영';
   ctx.fillText(footerNote, cardX + 24, curY + 52);
 

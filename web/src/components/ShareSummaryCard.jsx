@@ -126,7 +126,7 @@ export function ShareSummaryCard({
   const handleDownloadPng = () => {
     if (!cardPreviewUrl) return;
     const link = document.createElement('a');
-    const safeName = (routeName || allianceName || '정철_공성계획').replace(/[\\/:*?"<>|]/g, '_');
+    const safeName = (routeName || allianceName || '정철_소모계획').replace(/[\\/:*?"<>|]/g, '_');
     link.download = `${safeName}.png`;
     link.href = cardPreviewUrl;
     link.click();
@@ -186,7 +186,7 @@ export function ShareSummaryCard({
           {cardPreviewUrl ? (
             <img
               src={cardPreviewUrl}
-              alt="정철 공성 결과 카드 미리보기"
+              alt="정철 결과 카드 미리보기"
               style={{
                 width: '100%',
                 borderRadius: 'var(--radius-md)',
