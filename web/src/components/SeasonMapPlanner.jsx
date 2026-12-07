@@ -106,33 +106,44 @@ function resolveMatchingPresetId(marker) {
   return c?.id ?? null;
 }
 
-function CoordNumberInput({ value, onCommit, ariaLabel }) {
+function isValidCoordVal(v) {
+  if (v === '' || v === null || v === undefined) return false;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 1 && n <= 1500;
+}
+
+function CoordNumberInput({ value, onCommit, ariaLabel, placeholder = '' }) {
+  const safeStr = value === '' || value === null || value === undefined ? '' : String(value);
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(String(value));
+  const [draft, setDraft] = useState(safeStr);
 
   useEffect(() => {
     if (!editing) {
-      setDraft(String(value));
+      setDraft(safeStr);
     }
-  }, [value, editing]);
+  }, [safeStr, editing]);
 
   return (
     <input
       type="number"
       min="1"
       max="1500"
+      placeholder={placeholder}
       aria-label={ariaLabel}
       className="input num"
-      value={editing ? draft : value}
+      value={editing ? draft : safeStr}
       onFocus={(e) => {
         setEditing(true);
-        setDraft(String(value));
+        setDraft(safeStr);
         e.target.select();
       }}
       onChange={(e) => {
         const raw = e.target.value;
         setDraft(raw);
-        if (raw.trim() === '') return;
+        if (raw.trim() === '') {
+          onCommit('');
+          return;
+        }
         const n = Number(raw);
         if (Number.isFinite(n) && n >= 1 && n <= 1500) {
           onCommit(Math.round(n));
@@ -141,10 +152,12 @@ function CoordNumberInput({ value, onCommit, ariaLabel }) {
       onBlur={() => {
         setEditing(false);
         if (draft.trim() === '') {
-          setDraft(String(value));
+          setDraft('');
+          if (safeStr !== '') onCommit('');
           return;
         }
-        const next = clampMapCoord(draft, value);
+        const fallback = isValidCoordVal(value) ? Number(value) : 1;
+        const next = clampMapCoord(draft, fallback);
         setDraft(String(next));
         if (next !== value) onCommit(next);
       }}
@@ -262,12 +275,18 @@ export function SeasonMapPlanner({
       ? baseTimeMs
       : Math.max(baseTimeMs, roadPlan.departureAtMs ?? baseTimeMs);
 
+  const hasValidEndpoints =
+    isValidCoordVal(roadPlan.start?.x) &&
+    isValidCoordVal(roadPlan.start?.y) &&
+    isValidCoordVal(roadPlan.end?.x) &&
+    isValidCoordVal(roadPlan.end?.y);
+
   const route = useMemo(
     () =>
       calculateRoadRoute({
-        start: roadPlan.start,
-        waypoints: roadPlan.waypoints,
-        end: roadPlan.end,
+        start: hasValidEndpoints ? roadPlan.start : { x: 1, y: 1 },
+        waypoints: hasValidEndpoints ? roadPlan.waypoints : [],
+        end: hasValidEndpoints ? roadPlan.end : { x: 1, y: 1 },
         completedTiles: roadPlan.completedTiles,
         moveSecondsPerTile: roadPlan.moveSecondsPerTile,
         occupySecondsPerTile: roadPlan.occupySecondsPerTile,
@@ -1479,6 +1498,7 @@ export function SeasonMapPlanner({
               type="button"
               className="btn btn-sm"
               style={{ whiteSpace: 'nowrap' }}
+              disabled={!hasValidEndpoints}
               onClick={handleDownloadRoadCard}
             >
               <Download size={14} /> PNG 저장
@@ -1487,6 +1507,7 @@ export function SeasonMapPlanner({
               type="button"
               className="btn btn-gold btn-sm"
               style={{ whiteSpace: 'nowrap' }}
+              disabled={!hasValidEndpoints}
               onClick={handleCopyRoadNotice}
             >
               {copiedNotice ? <Check size={14} /> : <Copy size={14} />}
@@ -1502,18 +1523,24 @@ export function SeasonMapPlanner({
               <div className="field" style={{ flex: 1 }}>
                 <label>
                   <span style={{ color: 'var(--accent-emerald)' }}>출발 좌표 (시작 지점)</span>
-                  <span className="muted-note">{route.startRegion.name} 부근</span>
+                  <span className="muted-note">
+                    {isValidCoordVal(roadPlan.start?.x) && isValidCoordVal(roadPlan.start?.y)
+                      ? `${route.startRegion.name} 부근`
+                      : '좌표 미입력'}
+                  </span>
                 </label>
                 <div className="input-row">
                   <CoordNumberInput
                     ariaLabel="출발 X좌표"
-                    value={roadPlan.start.x}
+                    placeholder="X"
+                    value={roadPlan.start?.x ?? ''}
                     onCommit={(x) => patchPlan({ start: { ...roadPlan.start, x } })}
                   />
                   <span className="muted-note">,</span>
                   <CoordNumberInput
                     ariaLabel="출발 Y좌표"
-                    value={roadPlan.start.y}
+                    placeholder="Y"
+                    value={roadPlan.start?.y ?? ''}
                     onCommit={(y) => patchPlan({ start: { ...roadPlan.start, y } })}
                   />
                 </div>
@@ -1532,18 +1559,24 @@ export function SeasonMapPlanner({
               <div className="field" style={{ flex: 1 }}>
                 <label>
                   <span style={{ color: 'var(--accent-gold-text)' }}>도착 좌표 (목표 지점)</span>
-                  <span className="muted-note">{route.endRegion.name} 부근</span>
+                  <span className="muted-note">
+                    {isValidCoordVal(roadPlan.end?.x) && isValidCoordVal(roadPlan.end?.y)
+                      ? `${route.endRegion.name} 부근`
+                      : '좌표 미입력'}
+                  </span>
                 </label>
                 <div className="input-row">
                   <CoordNumberInput
                     ariaLabel="목표 X좌표"
-                    value={roadPlan.end.x}
+                    placeholder="X"
+                    value={roadPlan.end?.x ?? ''}
                     onCommit={(x) => patchPlan({ end: { ...roadPlan.end, x } })}
                   />
                   <span className="muted-note">,</span>
                   <CoordNumberInput
                     ariaLabel="목표 Y좌표"
-                    value={roadPlan.end.y}
+                    placeholder="Y"
+                    value={roadPlan.end?.y ?? ''}
                     onCommit={(y) => patchPlan({ end: { ...roadPlan.end, y } })}
                   />
                 </div>
@@ -1827,21 +1860,26 @@ export function SeasonMapPlanner({
             <div className="kpi-box">
               <div className="kpi-label">남은 길작 타일</div>
               <div className="kpi-value" style={{ color: 'var(--accent-gold-text)' }}>
-                {route.remainingTiles.toLocaleString()}타일
+                {hasValidEndpoints ? `${route.remainingTiles.toLocaleString()}타일` : '-'}
               </div>
               <div className="muted-note" style={{ fontSize: '11.5px', marginTop: 2 }}>
-                총 {route.rawTotalTiles.toLocaleString()}칸
-                {route.detourTiles > 0 ? ` (우회 +${route.detourTiles})` : ' (직선)'}
+                {!hasValidEndpoints
+                  ? '출발·도착 좌표 입력'
+                  : `총 ${route.rawTotalTiles.toLocaleString()}칸${
+                      route.detourTiles > 0 ? ` (우회 +${route.detourTiles})` : ' (직선)'
+                    }`}
               </div>
             </div>
 
             <div className="kpi-box">
               <div className="kpi-label">예상 소요 시간</div>
               <div className="kpi-value" style={{ fontSize: '16px', color: 'var(--accent-emerald)' }}>
-                {formatRoadDuration(route.totalDurationMs)}
+                {hasValidEndpoints ? formatRoadDuration(route.totalDurationMs) : '-'}
               </div>
               <div className="muted-note" style={{ fontSize: '11.5px', marginTop: 2 }}>
-                {route.crossesNightWindow
+                {!hasValidEndpoints
+                  ? '좌표 입력 후 계산'
+                  : route.crossesNightWindow
                   ? `주간 ${Math.round(route.normalTiles)}칸(${route.secondsPerTile}초) · 야간 ${Math.round(route.nightTiles)}칸(${route.nightSecondsPerTile}초)`
                   : `주간 ${route.secondsPerTile}초/칸 기준`}
               </div>
@@ -1850,10 +1888,12 @@ export function SeasonMapPlanner({
             <div className="kpi-box">
               <div className="kpi-label">도착 예상 시각</div>
               <div className="kpi-value" style={{ fontSize: '15px' }}>
-                {formatDateTimeKST(route.estimatedFinishMs)}
+                {hasValidEndpoints ? formatDateTimeKST(route.estimatedFinishMs) : '-'}
               </div>
               <div className="muted-note" style={{ fontSize: '11.5px', marginTop: 2 }}>
-                {route.crossesNightWindow
+                {!hasValidEndpoints
+                  ? '출발·도착 좌표 필요'
+                  : route.crossesNightWindow
                   ? '02:00~09:00 야간 3배 구간 포함'
                   : route.nightPenaltyEnabled
                     ? '주간 구간 완료 (야간 미경유)'
@@ -1863,7 +1903,7 @@ export function SeasonMapPlanner({
           </div>
 
           {/* 단건 공성 계산기 목표 시각과의 비교 및 연동 */}
-          {route.hasTargetComparison && (
+          {hasValidEndpoints && route.hasTargetComparison && (
             <div className={`alert-line num ${route.canFinishBeforeTarget ? 'info' : 'warn'}`}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px' }}>
                 {route.canFinishBeforeTarget ? (

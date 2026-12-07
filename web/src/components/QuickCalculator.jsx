@@ -18,10 +18,15 @@ export function QuickCalculator({
 }) {
   const [recordedHint, setRecordedHint] = useState(false);
   const safeTargetTimeMs = Math.max(baseTimeMs, targetTimeMs);
+  const hasSelectedTarget = Boolean(
+    target?.presetId || (target?.customBaseCost !== '' && target?.customBaseCost != null)
+  );
 
-  const isExceedCap = result.earliest.status === 'exceeds_cap';
-  const isBlocked = result.cost.blockedByNoCityRule || isExceedCap;
-  const bannerClass = isBlocked
+  const isExceedCap = hasSelectedTarget && result.earliest.status === 'exceeds_cap';
+  const isBlocked = hasSelectedTarget && (result.cost.blockedByNoCityRule || isExceedCap);
+  const bannerClass = !hasSelectedTarget
+    ? 'warn'
+    : isBlocked
     ? 'danger'
     : result.canAffordAtTarget
     ? 'ok'
@@ -42,7 +47,7 @@ export function QuickCalculator({
               <button
                 type="button"
                 className="btn btn-sm"
-                disabled={result.cost.blockedByNoCityRule || result.cost.totalCost <= 0}
+                disabled={!hasSelectedTarget || result.cost.blockedByNoCityRule || result.cost.totalCost <= 0}
                 onClick={() => {
                   onRecordConsumption({
                     targetLabel: result.cost.presetLabel,
@@ -68,6 +73,7 @@ export function QuickCalculator({
             <button
               type="button"
               className="btn btn-gold btn-sm"
+              disabled={!hasSelectedTarget}
               onClick={() => onAddToTimeline({ ...target, scheduledAt: safeTargetTimeMs })}
             >
               <CalendarPlus size={15} />
@@ -93,7 +99,15 @@ export function QuickCalculator({
             />
           </div>
 
-          <div className={`result-banner ${bannerClass}`}>
+          {!hasSelectedTarget ? (
+            <div className="result-banner">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: '15px', color: 'var(--text-secondary)' }}>
+                <Clock size={18} color="var(--icon-gold)" />
+                <span>목표 성지·관문 등급을 선택하면 필요 정철과 가능 시각이 계산됩니다.</span>
+              </div>
+            </div>
+          ) : (
+            <div className={`result-banner ${bannerClass}`}>
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 800, fontSize: '16px' }}>
                 {result.cost.blockedByNoCityRule ? (
@@ -182,7 +196,8 @@ export function QuickCalculator({
                 </span>
               </div>
             )}
-          </div>
+            </div>
+          )}
         </div>
       </section>
     </div>

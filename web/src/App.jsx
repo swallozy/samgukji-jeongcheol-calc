@@ -68,21 +68,21 @@ function createDefaultRules() {
 function createInitialState(nowMs = Date.now()) {
   const roundedNow = Math.floor(nowMs / 60000) * 60000;
   return {
-    allianceName: '우리 동맹',
-    routeName: '오늘 공성 루트 A',
+    allianceName: '',
+    routeName: '',
     activeTab: 'single',
-    anchorStock: 1500,
+    anchorStock: 0,
     anchorTimeMs: roundedNow,
     autoSyncEnabled: true,
     tickIntervalMinutes: 5,
-    baseHourlyRate: SEASON_META.defaultHourlyRate,
+    baseHourlyRate: 0,
     cap: SEASON_META.defaultCap,
-    targetGoalAmount: 6000,
+    targetGoalAmount: 0,
     targetCheckTimeMs: roundedNow + 24 * 3600000,
     boosts: [],
     rules: createDefaultRules(),
     singleTarget: {
-      presetId: 'city-11',
+      presetId: '',
       name: '',
       customBaseCost: '',
       extraCost: 0,
@@ -92,36 +92,11 @@ function createInitialState(nowMs = Date.now()) {
       customUnitPenalty: '',
     },
     singleTargetTimeMs: roundedNow + 3 * 3600000,
-    events: [
-      {
-        id: 'sample-1',
-        presetId: 'city-8',
-        name: '1차 8렙 공성지',
-        customBaseCost: '',
-        extraCost: 0,
-        isConnected: true,
-        isEnemyZone: false,
-        distanceCount: 1,
-        customUnitPenalty: '',
-        scheduledAt: roundedNow + 2 * 3600000,
-      },
-      {
-        id: 'sample-2',
-        presetId: 'gate-11',
-        name: '2차 11렙 관문 돌파',
-        customBaseCost: '',
-        extraCost: 0,
-        isConnected: true,
-        isEnemyZone: false,
-        distanceCount: 1,
-        customUnitPenalty: '',
-        scheduledAt: roundedNow + 8 * 3600000,
-      },
-    ],
+    events: [],
     roadPlan: {
-      start: { x: 235, y: 582 },
+      start: { x: '', y: '' },
       waypoints: [],
-      end: { x: 740, y: 745 },
+      end: { x: '', y: '' },
       completedTiles: 0,
       moveSecondsPerTile: DEFAULT_ROAD_TIMING.moveSecondsPerTile,
       occupySecondsPerTile: DEFAULT_ROAD_TIMING.occupySecondsPerTile,
@@ -140,6 +115,7 @@ function createInitialState(nowMs = Date.now()) {
 
 function sanitizeTargetPreset(target, presets, fallbackId) {
   if (!target || typeof target !== 'object') return target;
+  if (target.presetId === '') return target;
   if (presets.some((p) => p.id === target.presetId)) return target;
 
   const matchedByLevel =
@@ -232,7 +208,7 @@ function normalizeLoadedState(parsed, fresh) {
       : fresh.baseHourlyRate,
     cap: safeCap,
     targetGoalAmount: Number.isFinite(Number(parsed.targetGoalAmount))
-      ? Math.min(safeCap, Math.max(1, Number(parsed.targetGoalAmount)))
+      ? Math.min(safeCap, Math.max(0, Number(parsed.targetGoalAmount)))
       : fresh.targetGoalAmount,
     boosts: Array.isArray(parsed.boosts) ? parsed.boosts.slice(0, 30) : fresh.boosts,
     events: normalizedEvents,
@@ -934,7 +910,7 @@ export function App() {
               type="text"
               value={state.allianceName}
               onChange={(e) => updateState({ allianceName: e.target.value })}
-              placeholder="우리 동맹"
+              placeholder="동맹명 입력"
             />
           </label>
           <button type="button" className="btn btn-gold" onClick={handleCopyShareLink}>

@@ -59,11 +59,11 @@ export function StatusPanel({
 
   // 보유 정철 입력 중 10초/5초 타이머나 빈 문자열 보정과 충돌하지 않도록 로컬 초안 문자열 관리
   const [isEditingStock, setIsEditingStock] = useState(false);
-  const [stockDraft, setStockDraft] = useState(String(currentStock));
+  const [stockDraft, setStockDraft] = useState(currentStock === 0 ? '' : String(currentStock));
 
   useEffect(() => {
     if (!isEditingStock) {
-      setStockDraft(String(currentStock));
+      setStockDraft(currentStock === 0 ? '' : String(currentStock));
     }
   }, [currentStock, isEditingStock]);
 
@@ -236,12 +236,13 @@ export function StatusPanel({
             min="0"
             max={cap}
             className="input num"
+            placeholder="0"
             value={stockDraft}
             onFocus={() => setIsEditingStock(true)}
             onBlur={() => {
               setIsEditingStock(false);
               const parsed = Math.max(0, Math.min(cap, Number(stockDraft) || 0));
-              setStockDraft(String(parsed));
+              setStockDraft(parsed === 0 ? '' : String(parsed));
               onCurrentStockChange(parsed);
             }}
             onChange={(e) => {
@@ -250,6 +251,8 @@ export function StatusPanel({
               if (raw !== '') {
                 const parsed = Math.max(0, Math.min(cap, Number(raw) || 0));
                 onCurrentStockChange(parsed);
+              } else {
+                onCurrentStockChange(0);
               }
             }}
           />
@@ -294,9 +297,11 @@ export function StatusPanel({
             min="0"
             max={maxHourlyRate}
             className="input num"
-            value={baseHourlyRate}
+            placeholder="0"
+            value={baseHourlyRate === 0 ? '' : baseHourlyRate}
             onChange={(e) => {
-              const parsed = Math.max(0, Number(e.target.value) || 0);
+              const raw = e.target.value;
+              const parsed = raw === '' ? 0 : Math.max(0, Number(raw) || 0);
               const clamped = Math.min(maxHourlyRate, parsed);
               if (parsed > maxHourlyRate) {
                 e.target.value = String(clamped);
@@ -458,8 +463,13 @@ export function StatusPanel({
                 type="number"
                 min="0"
                 className="input num"
-                value={targetGoalAmount}
-                onChange={(e) => onTargetGoalAmountChange(Math.max(0, Number(e.target.value) || 0))}
+                placeholder="목표 수량 입력"
+                value={targetGoalAmount === 0 || targetGoalAmount === '' ? '' : targetGoalAmount}
+                onChange={(e) =>
+                  onTargetGoalAmountChange(
+                    e.target.value === '' ? 0 : Math.max(0, Number(e.target.value) || 0)
+                  )
+                }
               />
               <div className="chip-row">
                 {quickGoalAmounts.map((amt) => (
@@ -479,7 +489,9 @@ export function StatusPanel({
               <div className="kpi-box">
                 <div className="kpi-label">추가 필요 정철</div>
                 <div className="kpi-value" style={{ color: 'var(--accent-gold-text)' }}>
-                  {targetReach.neededAmount > 0
+                  {!targetGoalAmount || targetGoalAmount <= 0
+                    ? '-'
+                    : targetReach.neededAmount > 0
                     ? `+${targetReach.neededAmount.toLocaleString()}`
                     : '0 (달성)'}
                 </div>
@@ -492,14 +504,18 @@ export function StatusPanel({
                   style={{
                     fontSize: '17px',
                     color:
-                      targetReach.status === 'ready'
+                      !targetGoalAmount || targetGoalAmount <= 0
+                        ? 'var(--text-muted)'
+                        : targetReach.status === 'ready'
                         ? 'var(--accent-emerald)'
                         : targetReach.status === 'exceeds_cap'
                         ? 'var(--accent-crimson)'
                         : 'var(--text-primary)',
                   }}
                 >
-                  {targetReach.status === 'ready'
+                  {!targetGoalAmount || targetGoalAmount <= 0
+                    ? '목표 입력 필요'
+                    : targetReach.status === 'ready'
                     ? '이미 달성됨'
                     : targetReach.status === 'exceeds_cap'
                     ? '보유 상한 초과'
@@ -512,7 +528,9 @@ export function StatusPanel({
               <div className="kpi-box">
                 <div className="kpi-label">도달 예상 시각</div>
                 <div className="kpi-value" style={{ fontSize: '15.5px' }}>
-                  {targetReach.status === 'ready'
+                  {!targetGoalAmount || targetGoalAmount <= 0
+                    ? '-'
+                    : targetReach.status === 'ready'
                     ? '지금 바로 가능'
                     : targetReach.timeMs
                     ? formatDateTimeKST(targetReach.timeMs)

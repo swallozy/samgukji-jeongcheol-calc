@@ -95,6 +95,8 @@ export function calculateSiegeCost(target = {}, rules = {}) {
   const preset =
     target.presetId === 'custom'
       ? { id: 'custom', label: '직접 입력', level: null, baseCost: 0 }
+      : target.presetId === ''
+      ? { id: '', label: '목표 미선택', level: null, baseCost: 0 }
       : presets.find((item) => item.id === target.presetId) ?? fallbackPreset;
 
   const useCustomBase =

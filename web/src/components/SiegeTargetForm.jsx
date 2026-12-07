@@ -11,7 +11,10 @@ export function SiegeTargetForm({ value, onChange, rules, isFirstNoCityStep = tr
     : { ...rules, allianceHasNoCities: false };
 
   const cost = calculateSiegeCost(value, effectiveRules);
-  const selectedPreset = presets.find((p) => p.id === value.presetId) ?? presets[0];
+  const selectedPreset = presets.find((p) => p.id === value.presetId) ?? null;
+  const hasSelection = Boolean(
+    selectedPreset || (value.customBaseCost !== '' && value.customBaseCost != null)
+  );
   const bracketInfo = findBracketPenalty(cost.level, rules.brackets);
 
   const patch = (next) => onChange({ ...value, ...next });
@@ -31,6 +34,7 @@ export function SiegeTargetForm({ value, onChange, rules, isFirstNoCityStep = tr
               });
             }}
           >
+            <option value="">-- 목표 성지 · 관문 선택 --</option>
             {presets.map((preset) => (
               <option key={preset.id} value={preset.id}>
                 {`${preset.label} (기본 ${preset.baseCost.toLocaleString()})`}
@@ -216,31 +220,37 @@ export function SiegeTargetForm({ value, onChange, rules, isFirstNoCityStep = tr
       )}
 
       <div className="cost-breakdown num">
-        <span>
-          기본 <strong>{cost.baseCost.toLocaleString()}</strong>
-          {!cost.isConnected && cost.penaltyCost > 0 && (
-            <>
-              {' '}
-              + 관로 미연결 <strong>{cost.penaltyCost.toLocaleString()}</strong> ({cost.distanceCount}칸 ×{' '}
-              {cost.unitPenalty.toLocaleString()})
-            </>
-          )}
-          {cost.isEnemyZone && (
-            <>
-              {' '}
-              + 타 진영(+50%) <strong>{cost.enemySurcharge.toLocaleString()}</strong>
-            </>
-          )}
-          {cost.extraCost > 0 && (
-            <>
-              {' '}
-              + 기타 <strong>{cost.extraCost.toLocaleString()}</strong>
-            </>
-          )}
-        </span>
-        <span style={{ fontSize: '15px', fontWeight: 800, color: 'var(--accent-gold-text)' }}>
-          총 필요 정철: {cost.totalCost.toLocaleString()}
-        </span>
+        {!hasSelection ? (
+          <span className="muted-note">목표 성지·관문을 선택하면 필요 정철이 계산됩니다.</span>
+        ) : (
+          <>
+            <span>
+              기본 <strong>{cost.baseCost.toLocaleString()}</strong>
+              {!cost.isConnected && cost.penaltyCost > 0 && (
+                <>
+                  {' '}
+                  + 관로 미연결 <strong>{cost.penaltyCost.toLocaleString()}</strong> ({cost.distanceCount}칸 ×{' '}
+                  {cost.unitPenalty.toLocaleString()})
+                </>
+              )}
+              {cost.isEnemyZone && (
+                <>
+                  {' '}
+                  + 타 진영(+50%) <strong>{cost.enemySurcharge.toLocaleString()}</strong>
+                </>
+              )}
+              {cost.extraCost > 0 && (
+                <>
+                  {' '}
+                  + 기타 <strong>{cost.extraCost.toLocaleString()}</strong>
+                </>
+              )}
+            </span>
+            <span style={{ fontSize: '15px', fontWeight: 800, color: 'var(--accent-gold-text)' }}>
+              총 필요 정철: {cost.totalCost.toLocaleString()}
+            </span>
+          </>
+        )}
       </div>
     </div>
   );

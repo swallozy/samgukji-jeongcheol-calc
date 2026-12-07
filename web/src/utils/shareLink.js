@@ -222,9 +222,13 @@ export function encodeShareState(state) {
     ev: Array.isArray(state.events) ? state.events.slice(0, 60) : [],
   };
   if (state.roadPlan) {
+    const sx = state.roadPlan.start?.x;
+    const sy = state.roadPlan.start?.y;
+    const ex = state.roadPlan.end?.x;
+    const ey = state.roadPlan.end?.y;
     compact.rp = {
-      s: [state.roadPlan.start?.x ?? 235, state.roadPlan.start?.y ?? 582],
-      e: [state.roadPlan.end?.x ?? 740, state.roadPlan.end?.y ?? 745],
+      s: sx !== '' && sx != null && sy !== '' && sy != null ? [sx, sy] : null,
+      e: ex !== '' && ex != null && ey !== '' && ey != null ? [ex, ey] : null,
       w: Array.isArray(state.roadPlan.waypoints)
         ? state.roadPlan.waypoints.slice(0, 30).map((pt) => [pt.x, pt.y])
         : [],
@@ -284,16 +288,16 @@ export function decodeShareState(encoded) {
         ? {
             start: Array.isArray(data.rp.s)
               ? {
-                  x: Math.round(clampFinite(data.rp.s[0], 1, 1500, 235)),
-                  y: Math.round(clampFinite(data.rp.s[1], 1, 1500, 582)),
+                  x: Math.round(clampFinite(data.rp.s[0], 1, 1500, 1)),
+                  y: Math.round(clampFinite(data.rp.s[1], 1, 1500, 1)),
                 }
-              : undefined,
+              : { x: '', y: '' },
             end: Array.isArray(data.rp.e)
               ? {
-                  x: Math.round(clampFinite(data.rp.e[0], 1, 1500, 740)),
-                  y: Math.round(clampFinite(data.rp.e[1], 1, 1500, 745)),
+                  x: Math.round(clampFinite(data.rp.e[0], 1, 1500, 1)),
+                  y: Math.round(clampFinite(data.rp.e[1], 1, 1500, 1)),
                 }
-              : undefined,
+              : { x: '', y: '' },
             waypoints: Array.isArray(data.rp.w)
               ? data.rp.w.slice(0, 30).map((pt) => ({
                   x: Math.round(clampFinite(pt?.[0], 1, 1500, 740)),
@@ -346,7 +350,7 @@ export function decodeShareState(encoded) {
         ? clampFinite(data.hr, 0, SEASON_META.maxHourlyRate, SEASON_META.defaultHourlyRate)
         : undefined,
       cap: Number.isFinite(Number(data.cap)) ? clampFinite(data.cap, 1, 100000, SEASON_META.defaultCap) : undefined,
-      targetGoalAmount: Number.isFinite(Number(data.tg)) ? clampFinite(data.tg, 1, 100000, 6000) : undefined,
+      targetGoalAmount: Number.isFinite(Number(data.tg)) ? clampFinite(data.tg, 0, 100000, 0) : undefined,
       targetCheckTimeMs: Number.isFinite(Number(data.tc)) ? Number(data.tc) : undefined,
       boosts: Array.isArray(data.b) ? data.b.slice(0, 30) : undefined,
       rules: data.r && typeof data.r === 'object' ? data.r : undefined,
