@@ -3,3 +3,4 @@ export * from './calculator.js';
 export * from './mapPlanner.js';
 export * from './w2MapVectors.js';
 export * from './w2TerrainGrid.js';
+export * from './homography.js';

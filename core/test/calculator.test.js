@@ -9,6 +9,7 @@ import {
   W2_TERRAIN_ZONES,
   W2_VERIFIED_MARKERS,
   alignToTickGrid,
+  applyHomography,
   buildRouteTileTicks,
   calculateRoadRoute,
   calculateSiegeCost,
@@ -16,6 +17,7 @@ import {
   calculateStockAtTime,
   calculateTargetReach,
   computeAutoEtaSchedule,
+  computeWarpedUVBounds,
   findNearestW2Region,
   formatFullDateTimeKST,
   formatRoadDuration,
@@ -23,9 +25,12 @@ import {
   parseMapMarkersText,
   resolveLiveAnchorStock,
   simulateTimeline,
+  solveHomography,
+  uvToWorld,
   formatTimelineSummary,
   formatDuration,
   worldToImagePixel,
+  worldToUV,
 } from '../src/index.js';
 
 const BASE_TIME = Date.parse('2026-11-24T12:00:00+09:00');
@@ -688,4 +693,54 @@ test('ALLIANCE_ACTION_COSTS and standalone alliance action calculation match W2 
   assert.ok(formattedFull.includes('2026'));
   assert.ok(formattedFull.includes('12'));
   assert.ok(formattedFull.includes('07'));
+});
+
+test('solveHomography recovers 3D perspective tilted world coords accurately and rejects collinear triples', () => {
+  // Ground-truth projective camera mapping world (wx, wy) -> screen (sx, sy)
+  const trueWorldToScreen = [
+    1.8, 1.5, 180,
+    0.7, -0.95, 520,
+    -0.0004, 0.0012, 1,
+  ];
+  const worldAnchors = [
+    { x: 46, y: 49 },   // 무양
+    { x: 145, y: 94 },  // 천릉성
+    { x: 112, y: 7 },   // 남부 부두
+    { x: 87, y: 158 },  // 적사
+  ];
+  const srcPts = worldAnchors.map((w) => {
+    const p = applyHomography(trueWorldToScreen, w.x, w.y);
+    return { x: p.x, y: p.y };
+  });
+
+  const solved = solveHomography(srcPts, worldAnchors);
+  assert.equal(solved.ok, true);
+  assert.ok(solved.maxError < 1e-6);
+
+  // Check unseen interior test coordinate (117, 26)
+  const dockScreen = applyHomography(trueWorldToScreen, 117, 26);
+  const recovered = applyHomography(solved.H, dockScreen.x, dockScreen.y);
+  assert.ok(Math.abs(recovered.x - 117) < 1e-5);
+  assert.ok(Math.abs(recovered.y - 26) < 1e-5);
+
+  // Verify UV roundtrip & bounds helper
+  const bounds = computeWarpedUVBounds(solved.H, 1280, 720);
+  assert.equal(bounds.ok, true);
+  assert.ok(bounds.spanU > 10 && bounds.spanV > 10);
+  const uv = worldToUV(145, 94);
+  const rt = uvToWorld(uv.u, uv.v);
+  assert.equal(rt.wx, 145);
+  assert.equal(rt.wy, 94);
+
+  // Collinear guard
+  const collinear = solveHomography(
+    [
+      { x: 0, y: 0 },
+      { x: 100, y: 100 },
+      { x: 200, y: 200 },
+      { x: 300, y: 50 },
+    ],
+    worldAnchors,
+  );
+  assert.equal(collinear.ok, false);
 });

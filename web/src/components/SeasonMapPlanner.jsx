@@ -2,11 +2,14 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeftRight,
+  Camera,
   Check,
   CheckCircle2,
   Compass,
   Copy,
   Download,
+  Eye,
+  EyeOff,
   Flag,
   Layers,
   Lock,
@@ -15,12 +18,14 @@ import {
   MapPinPlus,
   Minus,
   Moon,
+  PenTool,
   Plus,
   RotateCcw,
   Route,
   Search,
   Swords,
   Trash2,
+  Undo2,
   Upload,
 } from 'lucide-react';
 import {
@@ -39,14 +44,39 @@ import {
   W2_VERIFIED_MARKERS,
 } from '@jeongcheol/core';
 import { DateTimePicker } from './DateTimePicker.jsx';
+import { HomographyCalibratorModal } from './HomographyCalibratorModal.jsx';
 import { TacticalMapCanvas } from './TacticalMapCanvas.jsx';
 import { renderRoadCardPng } from '../utils/exportCard.js';
+import {
+  deleteWarpedOverlayFromDb,
+  listWarpedOverlaysFromDb,
+  saveWarpedOverlayToDb,
+} from '../utils/mapOverlayDb.js';
+import { loadImageFromSrc } from '../utils/warpBake.js';
+
+const CUSTOM_VECTORS_KEY = 'jeongcheol_w2_custom_vectors_v1';
+
+function loadCustomVectors() {
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_VECTORS_KEY);
+    if (!raw) return { rivers: [], ridges: [], roads: [] };
+    const parsed = JSON.parse(raw);
+    return {
+      rivers: Array.isArray(parsed?.rivers) ? parsed.rivers : [],
+      ridges: Array.isArray(parsed?.ridges) ? parsed.ridges : [],
+      roads: Array.isArray(parsed?.roads) ? parsed.roads : [],
+    };
+  } catch {
+    return { rivers: [], ridges: [], roads: [] };
+  }
+}
 
 const TOOL_MODES = [
   { id: 'end', label: '목표 찍기', color: '#f5c66b' },
   { id: 'start', label: '출발 찍기', color: '#34d399' },
   { id: 'waypoint', label: '우회 경유점', color: '#38bdf8' },
   { id: 'add-marker', label: '거점 기입 (+)', color: '#a78bfa' },
+  { id: 'trace', label: '선 따기 (강·산·길)', color: '#7dd3fc' },
 ];
 
 const MAP_CAMERA_PRESETS = [
@@ -166,6 +196,44 @@ export function SeasonMapPlanner({
   const [hoverInfo, setHoverInfo] = useState(null);
   const [copiedNotice, setCopiedNotice] = useState(false);
 
+  // 4점 호모그래피 스샷 보정 레이어 & 직접 선 따기 벡터 상태
+  const [calibratorOpen, setCalibratorOpen] = useState(false);
+  const [warpedOverlays, setWarpedOverlays] = useState([]);
+  const [showOverlayPanel, setShowOverlayPanel] = useState(false);
+  const [customVectors, setCustomVectors] = useState(loadCustomVectors);
+  const [traceDraft, setTraceDraft] = useState({ kind: 'river', points: [] });
+  const [traceCopied, setTraceCopied] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    listWarpedOverlaysFromDb().then(async (rows) => {
+      if (cancelled || !rows.length) return;
+      const hydrated = [];
+      for (const row of rows) {
+        try {
+          const image = await loadImageFromSrc(row.dataUrl);
+          hydrated.push({ ...row, image });
+        } catch {
+          // ignore broken image rows
+        }
+      }
+      if (!cancelled && hydrated.length > 0) {
+        setWarpedOverlays(hydrated);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(CUSTOM_VECTORS_KEY, JSON.stringify(customVectors));
+    } catch {
+      // ignore quota failure
+    }
+  }, [customVectors]);
+
   // 신규 거점 기입 / 일괄 가져오기 상태
   const [showMarkerPanel, setShowMarkerPanel] = useState(false);
   const [showBatchImport, setShowBatchImport] = useState(false);
@@ -228,7 +296,12 @@ export function SeasonMapPlanner({
   );
 
   const applyCoordinatePick = (pt) => {
-    if (toolMode === 'start') {
+    if (toolMode === 'trace') {
+      setTraceDraft((prev) => ({
+        ...prev,
+        points: [...prev.points, [pt.x, pt.y]],
+      }));
+    } else if (toolMode === 'start') {
       patchPlan({ start: pt });
     } else if (toolMode === 'waypoint') {
       patchPlan({ waypoints: [...(roadPlan.waypoints || []), pt] });
@@ -237,6 +310,76 @@ export function SeasonMapPlanner({
       setDraftMarker((prev) => ({ ...prev, x: pt.x, y: pt.y }));
     } else {
       patchPlan({ end: pt });
+    }
+  };
+
+  const handleApplyOverlayRecord = async (record) => {
+    setWarpedOverlays((prev) => [...prev, record]);
+    setShowOverlayPanel(true);
+    const { image: _img, ...persistable } = record;
+    await saveWarpedOverlayToDb(persistable);
+    const maxSpan = Math.max(record.spanU || 180, record.spanV || 180);
+    const fitPx = Math.max(2.2, Math.min(12, 620 / maxSpan));
+    setCamera({ cx: record.centerX, cy: record.centerY, pxPerTile: fitPx });
+  };
+
+  const handleToggleOverlayVisible = async (id) => {
+    let updatedRow = null;
+    setWarpedOverlays((prev) =>
+      prev.map((ov) => {
+        if (ov.id !== id) return ov;
+        updatedRow = { ...ov, visible: !ov.visible };
+        return updatedRow;
+      }),
+    );
+    if (updatedRow) {
+      const { image: _img, ...persistable } = updatedRow;
+      await saveWarpedOverlayToDb(persistable);
+    }
+  };
+
+  const handleOverlayOpacity = async (id, opacity) => {
+    let updatedRow = null;
+    setWarpedOverlays((prev) =>
+      prev.map((ov) => {
+        if (ov.id !== id) return ov;
+        updatedRow = { ...ov, opacity };
+        return updatedRow;
+      }),
+    );
+    if (updatedRow) {
+      const { image: _img, ...persistable } = updatedRow;
+      await saveWarpedOverlayToDb(persistable);
+    }
+  };
+
+  const handleDeleteOverlay = async (id) => {
+    setWarpedOverlays((prev) => prev.filter((ov) => ov.id !== id));
+    await deleteWarpedOverlayFromDb(id);
+  };
+
+  const handleCommitTrace = () => {
+    if (traceDraft.points.length < 2) return;
+    const id = `custom-${traceDraft.kind}-${Date.now()}`;
+    setCustomVectors((prev) => {
+      if (traceDraft.kind === 'river') {
+        return { ...prev, rivers: [...prev.rivers, { id, width: 2.5, points: traceDraft.points }] };
+      }
+      if (traceDraft.kind === 'ridge') {
+        return { ...prev, ridges: [...prev.ridges, { id, points: traceDraft.points }] };
+      }
+      return { ...prev, roads: [...prev.roads, { id, points: traceDraft.points }] };
+    });
+    setTraceDraft((prev) => ({ ...prev, points: [] }));
+  };
+
+  const handleCopyCustomVectors = async () => {
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(customVectors, null, 2));
+      setTraceCopied(true);
+      setTimeout(() => setTraceCopied(false), 1800);
+    } catch {
+      // ignore clipboard errors
     }
   };
 
@@ -466,6 +609,24 @@ export function SeasonMapPlanner({
             >
               권역 경계
             </button>
+            <button
+              type="button"
+              className="chip chip-calibrator"
+              title="인게임 스샷에 기준점 4개를 찍어 1:1 격자 바닥에 정확히 펴서 얹기"
+              onClick={() => setCalibratorOpen(true)}
+            >
+              <Camera size={12} style={{ verticalAlign: '-2px', marginRight: 4 }} />
+              스샷 4점 보정
+            </button>
+            {warpedOverlays.length > 0 && (
+              <button
+                type="button"
+                className={`chip ${showOverlayPanel ? 'active' : ''}`}
+                onClick={() => setShowOverlayPanel((prev) => !prev)}
+              >
+                보정 스샷 ({warpedOverlays.length})
+              </button>
+            )}
           </div>
         </div>
 
@@ -621,6 +782,134 @@ export function SeasonMapPlanner({
           </div>
         </div>
 
+        {/* 선 따기 (강 / 산맥 / 흙길) 보조 바 */}
+        {toolMode === 'trace' && (
+          <div className="trace-toolbar">
+            <div className="chip-row">
+              <span className="tiny muted" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <PenTool size={12} /> 지형선 직접 따기:
+              </span>
+              {[
+                { id: 'river', label: '강줄기' },
+                { id: 'ridge', label: '산맥 능선' },
+                { id: 'road', label: '모래 흙길' },
+              ].map((kind) => (
+                <button
+                  key={kind.id}
+                  type="button"
+                  className={`chip ${traceDraft.kind === kind.id ? 'active' : ''}`}
+                  onClick={() => setTraceDraft((prev) => ({ ...prev, kind: kind.id }))}
+                >
+                  {kind.label}
+                </button>
+              ))}
+            </div>
+            <div className="chip-row">
+              <span className="tiny muted num">찍은 점 {traceDraft.points.length}개</span>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                disabled={traceDraft.points.length === 0}
+                onClick={() =>
+                  setTraceDraft((prev) => ({ ...prev, points: prev.points.slice(0, -1) }))
+                }
+              >
+                <Undo2 size={12} /> 점 되돌리기
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={traceDraft.points.length < 2}
+                onClick={handleCommitTrace}
+              >
+                선 저장
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                disabled={traceDraft.points.length === 0}
+                onClick={() => setTraceDraft((prev) => ({ ...prev, points: [] }))}
+              >
+                취소
+              </button>
+              {(customVectors.rivers.length > 0 ||
+                customVectors.ridges.length > 0 ||
+                customVectors.roads.length > 0) && (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={handleCopyCustomVectors}
+                  >
+                    {traceCopied ? <Check size={12} /> : <Copy size={12} />}
+                    {traceCopied ? 'JSON 복사됨' : '좌표 JSON 복사'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-danger-ghost btn-sm"
+                    onClick={() => setCustomVectors({ rivers: [], ridges: [], roads: [] })}
+                  >
+                    따온 선 전체 삭제
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* 4점 보정된 1:1 스샷 레이어 관리 바 */}
+        {showOverlayPanel && warpedOverlays.length > 0 && (
+          <div className="overlay-manager-panel">
+            {warpedOverlays.map((ov) => (
+              <div key={ov.id} className="overlay-layer-row">
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => handleToggleOverlayVisible(ov.id)}
+                  title={ov.visible ? '숨기기' : '표시'}
+                >
+                  {ov.visible ? <Eye size={13} /> : <EyeOff size={13} />}
+                </button>
+                <strong className="tiny" style={{ minWidth: 110 }}>
+                  {ov.name}
+                </strong>
+                <label className="tiny muted">투명도</label>
+                <input
+                  type="range"
+                  min={15}
+                  max={100}
+                  value={Math.round((ov.opacity ?? 0.78) * 100)}
+                  onChange={(e) => handleOverlayOpacity(ov.id, Number(e.target.value) / 100)}
+                />
+                <span className="tiny muted num" style={{ width: 34 }}>
+                  {Math.round((ov.opacity ?? 0.78) * 100)}%
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() =>
+                    setCamera((prev) => ({
+                      cx: ov.centerX,
+                      cy: ov.centerY,
+                      pxPerTile: Math.max(prev.pxPerTile, 4.5),
+                    }))
+                  }
+                >
+                  위치 이동
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger-ghost btn-sm"
+                  onClick={() => handleDeleteOverlay(ov.id)}
+                  title="삭제"
+                >
+                  <Trash2 size={13} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
         {/* 2x Retina 고해상도 HTML5 Canvas 전술 지도 */}
         <TacticalMapCanvas
           camera={camera}
@@ -633,6 +922,9 @@ export function SeasonMapPlanner({
           showGrid={showGrid}
           showTerrainRef={showTerrainRef}
           showVectorOverlay={showVectorOverlay}
+          warpedOverlays={warpedOverlays}
+          customVectors={customVectors}
+          traceDraft={toolMode === 'trace' ? traceDraft : null}
           onCanvasClickWorld={applyCoordinatePick}
           onHoverWorld={setHoverInfo}
         />
@@ -1424,6 +1716,12 @@ export function SeasonMapPlanner({
     <div className="map-planner-wide">
       {mapSection}
       {roadCalculatorCard}
+      <HomographyCalibratorModal
+        open={calibratorOpen}
+        markers={mapMarkers}
+        onClose={() => setCalibratorOpen(false)}
+        onApplyOverlay={handleApplyOverlayRecord}
+      />
     </div>
   );
 }
