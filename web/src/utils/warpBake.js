@@ -4,7 +4,7 @@ import { applyHomography, uvToWorld } from '@jeongcheol/core';
  * 4점 호모그래피 역행렬(worldToSrc)을 사용해 원본 스샷을
  * 1:1 직교 (u = wx+wy, v = wx-wy) 평면 캔버스로 이중선형(Bilinear) 보간해 굽는다.
  */
-export function bakeScreenshotToUVCanvas(imgEl, H_worldToSrc, bounds, maxDim = 1200) {
+export function bakeScreenshotToUVCanvas(imgEl, H_worldToSrc, bounds, maxDim = 1536) {
   const srcW = imgEl.naturalWidth || imgEl.width;
   const srcH = imgEl.naturalHeight || imgEl.height;
   if (!srcW || !srcH || !H_worldToSrc || !bounds?.ok) {

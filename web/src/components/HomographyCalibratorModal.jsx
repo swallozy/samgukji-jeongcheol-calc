@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   applyHomography,
   computeWarpedUVBounds,
+  solveAffineTransform,
   solveHomography,
 } from '@jeongcheol/core';
 import { CheckCircle2, ClipboardPaste, Crosshair, RotateCcw, Upload, X } from 'lucide-react';
@@ -26,6 +27,7 @@ export function HomographyCalibratorModal({
 }) {
   const [imageName, setImageName] = useState('무릉 보정 스샷');
   const [imgEl, setImgEl] = useState(null);
+  const [fitMode, setFitMode] = useState('affine');
   const [anchors, setAnchors] = useState(makeDefaultAnchors);
   const [activeIdx, setActiveIdx] = useState(0);
   const [hoverPx, setHoverPx] = useState(null);
@@ -99,7 +101,7 @@ export function HomographyCalibratorModal({
   }, [markers]);
 
   const calibration = useMemo(() => {
-    if (!imgEl) return { readyCount: 0, solved: null, bounds: null };
+    if (!imgEl) return { readyCount: 0, solved: null, bounds: null, minNeeded: 3 };
     const completePairs = anchors.filter(
       (a) =>
         Number.isFinite(a.sx) &&
@@ -109,18 +111,22 @@ export function HomographyCalibratorModal({
         Number.isFinite(Number(a.wx)) &&
         Number.isFinite(Number(a.wy)),
     );
-    if (completePairs.length < 4) {
-      return { readyCount: completePairs.length, solved: null, bounds: null };
+    const minNeeded = fitMode === 'affine' ? 3 : 4;
+    if (completePairs.length < minNeeded) {
+      return { readyCount: completePairs.length, solved: null, bounds: null, minNeeded };
     }
-    const srcPts = anchors.map((a) => ({ x: a.sx, y: a.sy }));
-    const dstPts = anchors.map((a) => ({ x: Number(a.wx), y: Number(a.wy) }));
-    const solved = solveHomography(srcPts, dstPts);
+    const srcPts = completePairs.map((a) => ({ x: a.sx, y: a.sy }));
+    const dstPts = completePairs.map((a) => ({ x: Number(a.wx), y: Number(a.wy) }));
+    const solved =
+      fitMode === 'affine'
+        ? solveAffineTransform(srcPts, dstPts)
+        : solveHomography(srcPts, dstPts);
     if (!solved.ok) {
-      return { readyCount: 4, solved, bounds: null };
+      return { readyCount: completePairs.length, solved, bounds: null, minNeeded };
     }
     const bounds = computeWarpedUVBounds(solved.H, imgEl.naturalWidth, imgEl.naturalHeight);
-    return { readyCount: 4, solved, bounds };
-  }, [imgEl, anchors]);
+    return { readyCount: completePairs.length, solved, bounds, minNeeded };
+  }, [imgEl, anchors, fitMode]);
 
   // Draw interactive source screenshot + live projected grid preview + pins + zoom loupe
   useEffect(() => {
@@ -418,7 +424,7 @@ export function HomographyCalibratorModal({
     setBaking(true);
     setBakeError('');
     try {
-      const baked = bakeScreenshotToUVCanvas(imgEl, calibration.solved.HInv, calibration.bounds, 1200);
+      const baked = bakeScreenshotToUVCanvas(imgEl, calibration.solved.HInv, calibration.bounds, 1536);
       const bakedImg = await loadImageFromSrc(baked.dataUrl);
       const record = {
         id: `overlay-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -560,6 +566,26 @@ export function HomographyCalibratorModal({
 
           <div className="calibrator-sidebar">
             <div className="field-inline">
+              <label className="tiny muted">변환 방식</label>
+              <div className="row gap-xs wrap">
+                <button
+                  type="button"
+                  className={fitMode === 'affine' ? 'primary-btn compact' : 'ghost-btn compact'}
+                  onClick={() => setFitMode('affine')}
+                >
+                  평행 정합 (3~4점 · 구겨짐 없음)
+                </button>
+                <button
+                  type="button"
+                  className={fitMode === 'projective' ? 'primary-btn compact' : 'ghost-btn compact'}
+                  onClick={() => setFitMode('projective')}
+                >
+                  원근 정합 (4점 투시)
+                </button>
+              </div>
+            </div>
+
+            <div className="field-inline">
               <label className="tiny muted" htmlFor="calibrator-layer-name">
                 레이어 이름
               </label>
@@ -645,23 +671,31 @@ export function HomographyCalibratorModal({
             <div className="calibrator-status-box">
               {!imgEl ? (
                 <span className="tiny muted">1단계: 왼쪽 영역에 게임 스크린샷을 먼저 올려주세요.</span>
-              ) : calibration.readyCount < 4 ? (
+              ) : calibration.readyCount < calibration.minNeeded ? (
                 <span className="tiny muted">
-                  진행: <strong>{calibration.readyCount}/4</strong>개 완료 · 4개 모두 픽셀 클릭 + 좌표를 입력하면 미리보기 격자가 나타납니다.
+                  진행: <strong>{calibration.readyCount}/{calibration.minNeeded}</strong>개 완료 ·{' '}
+                  {calibration.minNeeded}개 이상 픽셀 클릭 + 좌표를 입력하면 미리보기 격자가 나타납니다.
                 </span>
               ) : !calibration.solved?.ok ? (
                 <span className="tiny status-bad">
-                  {calibration.solved?.error || '기준점 4개 정합 계산 실패'}
+                  {calibration.solved?.error || '기준점 정합 계산 실패'}
                 </span>
               ) : !calibration.bounds?.ok ? (
                 <span className="tiny status-bad">
                   {calibration.bounds?.error || '변환 영역 계산 실패'}
                 </span>
+              ) : fitMode === 'projective' && calibration.bounds?.severePinch ? (
+                <span className="tiny" style={{ color: '#fbbf24' }}>
+                  주의: 원근 비율 쏠림이 커서 사진 모서리가 구겨질 수 있습니다. 위의{' '}
+                  <strong>평행 정합(구겨짐 없음)</strong> 모드로 바꾸거나 4점을 사각형 넓게 찍어보세요.
+                </span>
               ) : (
                 <span className="tiny status-ok row gap-xs">
                   <CheckCircle2 size={14} />
                   <span>
-                    투시 정합 성공! 왼쪽 스샷 위의 하늘색 격자·마커가 건물과 맞는지 확인 후 적용하세요.
+                    {fitMode === 'affine'
+                      ? `평행 정합 완료 (최대 오차 ${calibration.solved.maxError.toFixed(1)}칸 · 구겨짐 없음)`
+                      : '원근 정합 완료! 왼쪽 스샷 위의 하늘색 격자·마커가 건물과 맞는지 확인 후 적용하세요.'}
                   </span>
                 </span>
               )}

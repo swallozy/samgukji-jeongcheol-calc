@@ -183,6 +183,7 @@ export function SeasonMapPlanner({
   const [showGrid, setShowGrid] = useState(true);
   const [showTerrainRef, setShowTerrainRef] = useState(false);
   const [showVectorOverlay, setShowVectorOverlay] = useState(true);
+  const [showBuiltinVectors, setShowBuiltinVectors] = useState(true);
   const [visibleTypes, setVisibleTypes] = useState({
     city: true,
     gate: true,
@@ -219,6 +220,7 @@ export function SeasonMapPlanner({
       }
       if (!cancelled && hydrated.length > 0) {
         setWarpedOverlays(hydrated);
+        setShowBuiltinVectors(false);
       }
     });
     return () => {
@@ -316,6 +318,7 @@ export function SeasonMapPlanner({
   const handleApplyOverlayRecord = async (record) => {
     setWarpedOverlays((prev) => [...prev, record]);
     setShowOverlayPanel(true);
+    setShowBuiltinVectors(false);
     const { image: _img, ...persistable } = record;
     await saveWarpedOverlayToDb(persistable);
     const maxSpan = Math.max(record.spanU || 180, record.spanV || 180);
@@ -608,6 +611,14 @@ export function SeasonMapPlanner({
               onClick={() => setShowVectorOverlay((prev) => !prev)}
             >
               권역 경계
+            </button>
+            <button
+              type="button"
+              className={`chip ${showBuiltinVectors ? 'active' : ''}`}
+              title="임시 참고용 강줄기·산맥·흙길 선 켜기/끄기"
+              onClick={() => setShowBuiltinVectors((prev) => !prev)}
+            >
+              참고 지형선
             </button>
             <button
               type="button"
@@ -922,6 +933,7 @@ export function SeasonMapPlanner({
           showGrid={showGrid}
           showTerrainRef={showTerrainRef}
           showVectorOverlay={showVectorOverlay}
+          showBuiltinVectors={showBuiltinVectors}
           warpedOverlays={warpedOverlays}
           customVectors={customVectors}
           traceDraft={toolMode === 'trace' ? traceDraft : null}

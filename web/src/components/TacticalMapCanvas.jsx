@@ -72,6 +72,7 @@ export function TacticalMapCanvas({
   showGrid,
   showTerrainRef,
   showVectorOverlay,
+  showBuiltinVectors = true,
   warpedOverlays = [],
   customVectors = null,
   traceDraft = null,
@@ -382,15 +383,21 @@ export function TacticalMapCanvas({
     };
 
     // Dirt / Trunk Roads
-    W2_TRUNK_ROADS.forEach((road) => drawRoadPath(road, false));
+    if (showBuiltinVectors) {
+      W2_TRUNK_ROADS.forEach((road) => drawRoadPath(road, false));
+    }
     (customVectors?.roads || []).forEach((item) => drawRoadPath(item.points, true));
 
     // Rivers
-    W2_RIVERS.forEach((river) => drawRiverPath(river.points, river.width, false));
+    if (showBuiltinVectors) {
+      W2_RIVERS.forEach((river) => drawRiverPath(river.points, river.width, false));
+    }
     (customVectors?.rivers || []).forEach((item) => drawRiverPath(item.points, item.width || 2.4, true));
 
     // Mountain ridges (multi-pass dark base + rock ridge spine)
-    W2_MOUNTAIN_RIDGES.forEach((ridge) => drawRidgePath(ridge.points, false));
+    if (showBuiltinVectors) {
+      W2_MOUNTAIN_RIDGES.forEach((ridge) => drawRidgePath(ridge.points, false));
+    }
     (customVectors?.ridges || []).forEach((item) => drawRidgePath(item.points, true));
 
     // Live Terrain Trace Draft Polyline
@@ -769,6 +776,7 @@ export function TacticalMapCanvas({
     showGrid,
     showTerrainRef,
     showVectorOverlay,
+    showBuiltinVectors,
     rasterLoaded,
     warpedOverlays,
     customVectors,

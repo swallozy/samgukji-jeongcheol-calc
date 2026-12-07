@@ -25,6 +25,7 @@ import {
   parseMapMarkersText,
   resolveLiveAnchorStock,
   simulateTimeline,
+  solveAffineTransform,
   solveHomography,
   uvToWorld,
   formatTimelineSummary,
@@ -743,4 +744,21 @@ test('solveHomography recovers 3D perspective tilted world coords accurately and
     worldAnchors,
   );
   assert.equal(collinear.ok, false);
+
+  // 3-point & 4-point Affine transform recovery (distortion-free, preserves parallel grid)
+  const affPts = [
+    { x: 46, y: 49 },
+    { x: 145, y: 94 },
+    { x: 87, y: 158 },
+  ];
+  const affSrc = affPts.map((w) => ({
+    x: 120 + 2.1 * w.x + 1.8 * w.y,
+    y: 420 + 0.9 * w.x - 1.1 * w.y,
+  }));
+  const affSolved = solveAffineTransform(affSrc, affPts);
+  assert.equal(affSolved.ok, true);
+  assert.ok(affSolved.maxError < 1e-6);
+  const affBounds = computeWarpedUVBounds(affSolved.H, 1280, 720);
+  assert.equal(affBounds.ok, true);
+  assert.equal(affBounds.severePinch, false);
 });

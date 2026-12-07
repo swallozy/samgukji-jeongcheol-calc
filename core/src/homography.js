@@ -130,6 +130,31 @@ function solveLinear8x8(A, b) {
   return M.map((row) => row[n]);
 }
 
+function solveLinear3x3(A, b) {
+  const M = A.map((row, idx) => [...row, b[idx]]);
+  for (let col = 0; col < 3; col++) {
+    let pivotRow = col;
+    let maxVal = Math.abs(M[col][col]);
+    for (let row = col + 1; row < 3; row++) {
+      const val = Math.abs(M[row][col]);
+      if (val > maxVal) {
+        maxVal = val;
+        pivotRow = row;
+      }
+    }
+    if (maxVal < 1e-11) return null;
+    if (pivotRow !== col) [M[col], M[pivotRow]] = [M[pivotRow], M[col]];
+    const diag = M[col][col];
+    for (let c = col; c <= 3; c++) M[col][c] /= diag;
+    for (let row = 0; row < 3; row++) {
+      if (row === col) continue;
+      const f = M[row][col];
+      for (let c = col; c <= 3; c++) M[row][c] -= f * M[col][c];
+    }
+  }
+  return [M[0][3], M[1][3], M[2][3]];
+}
+
 export function applyHomography(H, x, y) {
   if (!H) return null;
   const w = H[6] * x + H[7] * y + H[8];
@@ -206,6 +231,90 @@ export function solveHomography(srcPts, dstPts) {
 }
 
 /**
+ * 3점 이상 대응점으로 최소자승 평행 변환(6자유도 Affine) 행렬 계산
+ * 소실점 왜곡/구겨짐 없이 평행선 비율을 그대로 유지해 2D로 펴준다.
+ */
+export function solveAffineTransform(srcPts, dstPts) {
+  if (!Array.isArray(srcPts) || !Array.isArray(dstPts) || srcPts.length < 3 || srcPts.length !== dstPts.length) {
+    return { ok: false, error: '최소 3쌍 이상의 기준점이 필요합니다.' };
+  }
+  const sNorm = srcPts.map((p) => ({ x: Number(p?.x), y: Number(p?.y) }));
+  const dNorm = dstPts.map((p) => ({ x: Number(p?.x), y: Number(p?.y) }));
+  if ([...sNorm, ...dNorm].some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y))) {
+    return { ok: false, error: '모든 기준점 좌표가 유효한 숫자여야 합니다.' };
+  }
+
+  // 비공선 삼각형이 하나라도 있는지 확인
+  let hasTriangle = false;
+  for (let i = 0; i < sNorm.length && !hasTriangle; i++) {
+    for (let j = i + 1; j < sNorm.length && !hasTriangle; j++) {
+      for (let k = j + 1; k < sNorm.length && !hasTriangle; k++) {
+        if (
+          triangleArea2(sNorm[i], sNorm[j], sNorm[k]) > 1e-2 &&
+          triangleArea2(dNorm[i], dNorm[j], dNorm[k]) > 1e-2
+        ) {
+          hasTriangle = true;
+        }
+      }
+    }
+  }
+  if (!hasTriangle) {
+    return { ok: false, error: '기준점들이 일직선상에 몰려 있습니다. 삼각형/사각형 형태로 넓게 찍어주세요.' };
+  }
+
+  const normSrc = buildNormalizationMatrix(sNorm);
+  const normDst = buildNormalizationMatrix(dNorm);
+
+  const XtX = [
+    [0, 0, 0],
+    [0, 0, 0],
+    [0, 0, 0],
+  ];
+  const Xtu = [0, 0, 0];
+  const Xtv = [0, 0, 0];
+
+  for (let i = 0; i < sNorm.length; i++) {
+    const row = [normSrc.normed[i].x, normSrc.normed[i].y, 1];
+    const u = normDst.normed[i].x;
+    const v = normDst.normed[i].y;
+    for (let r = 0; r < 3; r++) {
+      Xtu[r] += row[r] * u;
+      Xtv[r] += row[r] * v;
+      for (let c = 0; c < 3; c++) {
+        XtX[r][c] += row[r] * row[c];
+      }
+    }
+  }
+
+  const cu = solveLinear3x3(XtX, Xtu);
+  const cv = solveLinear3x3(XtX, Xtv);
+  if (!cu || !cv) {
+    return { ok: false, error: '평행 정합 행렬을 계산할 수 없습니다.' };
+  }
+
+  const HNorm = [
+    cu[0], cu[1], cu[2],
+    cv[0], cv[1], cv[2],
+    0, 0, 1,
+  ];
+  const H = multiply3x3(normDst.TInv, multiply3x3(HNorm, normSrc.T));
+  const HInv = invert3x3(H);
+  if (!HInv) {
+    return { ok: false, error: '역변환 행렬을 생성할 수 없습니다.' };
+  }
+
+  let maxError = 0;
+  for (let i = 0; i < sNorm.length; i++) {
+    const proj = applyHomography(H, sNorm[i].x, sNorm[i].y);
+    if (!proj) return { ok: false, error: '변환 오류가 발생했습니다.' };
+    const err = Math.hypot(proj.x - dNorm[i].x, proj.y - dNorm[i].y);
+    if (err > maxError) maxError = err;
+  }
+
+  return { ok: true, H, HInv, maxError };
+}
+
+/**
  * 원본 스샷 (0..imgW, 0..imgH)을 1:1 (u = wx+wy, v = wx-wy) 평면으로 투영할 때의 경계 계산
  */
 export function computeWarpedUVBounds(H_srcToWorld, imgW, imgH, maxSpanUV = 900) {
@@ -233,17 +342,22 @@ export function computeWarpedUVBounds(H_srcToWorld, imgW, imgH, maxSpanUV = 900)
 
   const validUV = [];
   let clippedByHorizon = false;
+  let wMin = Infinity;
+  let wMax = -Infinity;
   for (const [sx, sy] of samples) {
     const p = applyHomography(H_srcToWorld, sx, sy);
     if (!p || p.w * centerSign <= 1e-4) {
       clippedByHorizon = true;
       continue;
     }
+    const wSigned = p.w * centerSign;
+    if (wSigned < wMin) wMin = wSigned;
+    if (wSigned > wMax) wMax = wSigned;
     const wx = Math.max(-80, Math.min(1580, p.x));
     const wy = Math.max(-80, Math.min(1580, p.y));
-    if (wx !== p.x || wy !== p.y) clippedByHorizon = true;
     validUV.push(worldToUV(wx, wy));
   }
+  const wRatio = wMax > 1e-9 && Number.isFinite(wMin) ? wMin / wMax : 0;
 
   if (validUV.length < 3) {
     return { ok: false, error: '원근 왜곡이 지나치게 커서 경계를 계산할 수 없습니다.' };
@@ -288,5 +402,7 @@ export function computeWarpedUVBounds(H_srcToWorld, imgW, imgH, maxSpanUV = 900)
     centerX: Math.max(1, Math.min(1500, centerWorld.wx)),
     centerY: Math.max(1, Math.min(1500, centerWorld.wy)),
     clippedByHorizon,
+    wRatio,
+    severePinch: clippedByHorizon || wRatio < 0.35,
   };
 }
