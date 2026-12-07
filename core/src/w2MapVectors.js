@@ -533,10 +533,10 @@ export const W2_VERIFIED_MARKERS = [
     level: 8,
     presetId: 'city-8',
     region: '무릉',
-    x: 55,
+    x: 46,
     y: 49,
     verified: true,
-    note: '무릉 서남단 8렙 성지 · 스샷 좌표 보정',
+    note: '무릉-무릉군 서쪽-무양(46,49) Lv.8 군부 · 인게임 실측 반영',
   },
   {
     id: 'mk-wuling-tianling',

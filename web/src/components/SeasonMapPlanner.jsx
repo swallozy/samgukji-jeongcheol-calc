@@ -189,6 +189,8 @@ export function SeasonMapPlanner({
     origPanY: 0,
   });
 
+  const [previewMapOpen, setPreviewMapOpen] = useState(false);
+  const isMapLocked = mapLocked && !previewMapOpen;
   const [toolMode, setToolMode] = useState('end');
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -293,13 +295,13 @@ export function SeasonMapPlanner({
         pacingMode: roadPlan.pacingMode,
         customSecondsPerTile: roadPlan.customSecondsPerTile,
         nightPenaltyEnabled: true,
-        avoidTerrain: !mapLocked && roadPlan.autoTerrainAvoidance !== false,
+        avoidTerrain: !isMapLocked && roadPlan.autoTerrainAvoidance !== false,
         markers: mapMarkers,
         lanes: 1,
         baseTime: effectiveDepartureMs,
         targetReadyTime: singleResult?.targetTimeMs ?? null,
       }),
-    [roadPlan, effectiveDepartureMs, singleResult?.targetTimeMs, mapMarkers, mapLocked]
+    [roadPlan, effectiveDepartureMs, singleResult?.targetTimeMs, mapMarkers, isMapLocked]
   );
 
   const obstacleOverlayPoints = useMemo(() => {
@@ -599,19 +601,30 @@ export function SeasonMapPlanner({
     setTimeout(() => setCopiedNotice(false), 1800);
   };
 
-  const mapSection = mapLocked ? null : (
+  const mapSection = isMapLocked ? null : (
     <section className="card">
         <div className="card-header">
           <div>
             <h2 className="card-title">
               <MapIcon size={18} color="#e5a93c" />
               W2 남군의 봉화 · 전략 지도
-              <span className="badge badge-gold num">핀 제거 지형 · 1~1,500</span>
+              <span className="badge badge-gold num">
+                {mapLocked ? '구현 예시 미리보기 · 1~1,500' : '핀 제거 지형 · 1~1,500'}
+              </span>
             </h2>
             <p className="card-subtitle">
-              동맹 색칠·지령 핀을 제거한 순수 지형 위에 서부 거점·부두·관문과 산·강 자동 우회 경로를 표시합니다.
+              인게임 실측 좌표(예: 무양 46,49)가 반영된 거점·관문·부두를 지도에서 클릭해 출발지·경유지·목표지·정철 계산기로 바로 연결합니다.
             </p>
           </div>
+          {mapLocked && previewMapOpen && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => setPreviewMapOpen(false)}
+            >
+              예시 닫기
+            </button>
+          )}
         </div>
 
         {/* 검색 & 레이어 필터 */}
@@ -1483,7 +1496,7 @@ export function SeasonMapPlanner({
           <div>
             <h2 className="card-title">
               <Route size={18} color="var(--icon-gold)" />
-              {mapLocked ? '길작 도착 예상 시간 계산기' : '길작 타일 · 완료 시각 계산기'}
+              {isMapLocked ? '길작 도착 예상 시간 계산기' : '길작 타일 · 완료 시각 계산기'}
               <span className="badge badge-muted num" style={{ fontSize: '11px' }}>
                 <Moon size={11} color="var(--accent-sky)" /> 02~09시 야간 ×3 자동
               </span>
@@ -1633,7 +1646,7 @@ export function SeasonMapPlanner({
           </div>
 
           {/* 경로 탐색 (지도 활성 시 산·강 자동 우회 vs 직선) */}
-          {!mapLocked && (
+          {!isMapLocked && (
             <div className="field">
               <label>
                 <span>경로 탐색 방식 (산맥 · 강 우회)</span>
@@ -1677,7 +1690,7 @@ export function SeasonMapPlanner({
                 </button>
               )}
             </label>
-            {mapLocked && (
+            {isMapLocked && (
               <div className="input-row" style={{ marginBottom: route.waypoints.length > 0 ? 6 : 0 }}>
                 <input
                   type="number"
@@ -1718,7 +1731,7 @@ export function SeasonMapPlanner({
             )}
             {route.waypoints.length === 0 ? (
               <div className="muted-note">
-                {mapLocked
+                {isMapLocked
                   ? '산·강을 돌아가야 할 때만 꺾이는 좌표를 추가하세요. 비워두면 출발→도착 8방향 최단 거리로 계산됩니다.'
                   : route.avoidTerrain
                     ? route.autoDetourWaypoints?.length > 0
@@ -1940,7 +1953,7 @@ export function SeasonMapPlanner({
       </section>
   );
 
-  if (mapLocked) {
+  if (isMapLocked) {
     return (
       <div className="workspace-grid" style={{ marginTop: 0 }}>
         <div>{roadCalculatorCard}</div>
@@ -1955,11 +1968,26 @@ export function SeasonMapPlanner({
                   <span className="badge badge-muted">미개발 · 일시 잠금</span>
                 </h2>
               </div>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  const wuyang = mapMarkers.find(
+                    (m) => m.id === 'mk-wuling-wuyang' || m.name === '무양'
+                  );
+                  setPreviewMapOpen(true);
+                  if (wuyang) {
+                    setSelectedMarkerId(wuyang.id);
+                  }
+                }}
+              >
+                <MapIcon size={14} className="icon-gold" />
+                구현 예시 열기 (실측: 무양 46,49)
+              </button>
             </div>
             <p className="muted-note" style={{ lineHeight: 1.65 }}>
               전 시즌 성지·관문·부두·지형 데이터 정비가 완료될 때까지 시각적 지도 화면은 잠시 잠금
-              처리되었습니다. 왼쪽 계산기에서 <strong>출발 좌표 → 도착 좌표</strong>를 입력해
-              소요 시간과 도착 예상 시각만 바로 확인하실 수 있습니다.
+              처리되었습니다. 위 <strong>[구현 예시 열기]</strong>를 누르면 방금 주신 실측 좌표(무양 46,49 등)가 지도 위에서 어떻게 동작하는지 미리 보실 수 있습니다.
             </p>
           </section>
 
