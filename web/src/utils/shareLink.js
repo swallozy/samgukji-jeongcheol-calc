@@ -1,5 +1,7 @@
 /**
  * DB 없이 URL 쿼리 파라미터(?s=...)로 동맹 계산기 상태와 앵커 시각을 공유하기 위한 인코더/디코더
+ * - v2('z.' 접두사): 동기식 LZW 압축 + Base64Url로 공유 URL 길이 축소
+ * - v1(무접두사): 기존 공유 링크 하위 호환 디코딩 지원
  */
 import {
   DEFAULT_ROAD_TIMING,
@@ -73,6 +75,122 @@ function fromBase64Url(str) {
   return bytes;
 }
 
+/**
+ * 바이트 배열용 동기식 LZW 압축 (12비트 코드 패킹 -> Base64Url)
+ */
+function lzwCompressBytes(inputBytes) {
+  const dict = new Map();
+  for (let i = 0; i < 256; i += 1) {
+    dict.set(String.fromCharCode(i), i);
+  }
+  let nextCode = 256;
+  let w = '';
+  const codes = [];
+
+  for (let i = 0; i < inputBytes.length; i += 1) {
+    const ch = String.fromCharCode(inputBytes[i]);
+    const wc = w + ch;
+    if (dict.has(wc)) {
+      w = wc;
+    } else {
+      codes.push(dict.get(w));
+      if (nextCode < 4096) {
+        dict.set(wc, nextCode);
+        nextCode += 1;
+      }
+      w = ch;
+    }
+  }
+  if (w !== '') codes.push(dict.get(w));
+
+  const packed = [];
+  for (let i = 0; i < codes.length; i += 2) {
+    const a = codes[i];
+    if (i + 1 < codes.length) {
+      const b = codes[i + 1];
+      packed.push((a >> 4) & 0xff, ((a & 0x0f) << 4) | ((b >> 8) & 0x0f), b & 0xff);
+    } else {
+      packed.push((a >> 4) & 0xff, (a & 0x0f) << 4);
+    }
+  }
+  return new Uint8Array(packed);
+}
+
+function lzwDecompressBytes(packedBytes) {
+  const codes = [];
+  for (let i = 0; i < packedBytes.length; i += 3) {
+    if (i + 2 < packedBytes.length) {
+      const b0 = packedBytes[i];
+      const b1 = packedBytes[i + 1];
+      const b2 = packedBytes[i + 2];
+      codes.push((b0 << 4) | (b1 >> 4));
+      codes.push(((b1 & 0x0f) << 8) | b2);
+    } else if (i + 1 < packedBytes.length) {
+      const b0 = packedBytes[i];
+      const b1 = packedBytes[i + 1];
+      codes.push((b0 << 4) | (b1 >> 4));
+    }
+  }
+  if (codes.length === 0) return new Uint8Array(0);
+
+  const dict = new Array(4096);
+  for (let i = 0; i < 256; i += 1) {
+    dict[i] = [i];
+  }
+  let nextCode = 256;
+  let w = dict[codes[0]].slice();
+  const out = [...w];
+
+  for (let i = 1; i < codes.length; i += 1) {
+    const k = codes[i];
+    let entry;
+    if (dict[k]) {
+      entry = dict[k];
+    } else if (k === nextCode) {
+      entry = [...w, w[0]];
+    } else {
+      throw new Error('Invalid compressed share payload');
+    }
+    for (let j = 0; j < entry.length; j += 1) {
+      out.push(entry[j]);
+    }
+    if (nextCode < 4096) {
+      dict[nextCode] = [...w, entry[0]];
+      nextCode += 1;
+    }
+    w = entry;
+  }
+  return new Uint8Array(out);
+}
+
+function clampFinite(val, min, max, fallback) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+function sanitizeTarget(target) {
+  if (!target || typeof target !== 'object') return undefined;
+  return {
+    id: typeof target.id === 'string' ? target.id.slice(0, 64) : undefined,
+    presetId: typeof target.presetId === 'string' ? target.presetId.slice(0, 48) : 'city-11',
+    name: typeof target.name === 'string' ? target.name.slice(0, 60) : '',
+    customBaseCost:
+      target.customBaseCost === '' || target.customBaseCost == null
+        ? ''
+        : Math.max(0, Math.min(1000000, Number(target.customBaseCost) || 0)),
+    extraCost: clampFinite(target.extraCost, 0, 1000000, 0),
+    isConnected: target.isConnected !== false,
+    isEnemyZone: target.isEnemyZone === true,
+    distanceCount: Math.floor(clampFinite(target.distanceCount, 1, 50, 1)),
+    customUnitPenalty:
+      target.customUnitPenalty === '' || target.customUnitPenalty == null
+        ? ''
+        : Math.max(0, Math.min(1000000, Number(target.customUnitPenalty) || 0)),
+    scheduledAt: Number.isFinite(Number(target.scheduledAt)) ? Number(target.scheduledAt) : undefined,
+  };
+}
+
 export function encodeShareState(state) {
   const compactRules = {
     connectionRuleActive: true,
@@ -87,8 +205,8 @@ export function encodeShareState(state) {
 
   const compact = {
     v: 1,
-    an: state.allianceName,
-    rn: state.routeName,
+    an: String(state.allianceName || '').slice(0, 40),
+    rn: String(state.routeName || '').slice(0, 60),
     tab: state.activeTab,
     as: state.anchorStock,
     at: state.anchorTimeMs,
@@ -97,33 +215,33 @@ export function encodeShareState(state) {
     cap: state.cap,
     tg: state.targetGoalAmount,
     tc: state.targetCheckTimeMs,
-    b: state.boosts,
+    b: Array.isArray(state.boosts) ? state.boosts.slice(0, 30) : [],
     r: compactRules,
     st: state.singleTarget,
     stt: state.singleTargetTimeMs,
-    ev: state.events,
+    ev: Array.isArray(state.events) ? state.events.slice(0, 60) : [],
   };
   if (state.roadPlan) {
     compact.rp = {
       s: [state.roadPlan.start?.x ?? 235, state.roadPlan.start?.y ?? 582],
       e: [state.roadPlan.end?.x ?? 740, state.roadPlan.end?.y ?? 745],
       w: Array.isArray(state.roadPlan.waypoints)
-        ? state.roadPlan.waypoints.map((pt) => [pt.x, pt.y])
+        ? state.roadPlan.waypoints.slice(0, 30).map((pt) => [pt.x, pt.y])
         : [],
       c: state.roadPlan.completedTiles || 0,
       m: state.roadPlan.moveSecondsPerTile ?? DEFAULT_ROAD_TIMING.moveSecondsPerTile,
       o: state.roadPlan.occupySecondsPerTile ?? DEFAULT_ROAD_TIMING.occupySecondsPerTile,
       pm: state.roadPlan.pacingMode || 'sequential',
       cs: state.roadPlan.customSecondsPerTile ?? 188,
-      l: state.roadPlan.lanes || 1,
-      np: state.roadPlan.nightPenaltyEnabled !== false,
+      l: 1,
+      np: true,
       ata: state.roadPlan.autoTerrainAvoidance !== false,
       uld: state.roadPlan.useLiveDeparture !== false,
       da: state.roadPlan.departureAtMs ?? null,
     };
   }
   if (Array.isArray(state.mapMarkers) && !markersMatchDefault(state.mapMarkers)) {
-    compact.mm = state.mapMarkers.map((mk) => ({
+    compact.mm = state.mapMarkers.slice(0, 200).map((mk) => ({
       n: mk.name,
       t: mk.type,
       lv: mk.level ?? null,
@@ -139,75 +257,102 @@ export function encodeShareState(state) {
   ) {
     compact.ti = state.tickIntervalMinutes;
   }
-  const json = JSON.stringify(compact);
-  const bytes = new TextEncoder().encode(json);
-  return toBase64Url(bytes);
+
+  const rawBytes = new TextEncoder().encode(JSON.stringify(compact));
+  const compressedBytes = lzwCompressBytes(rawBytes);
+  if (compressedBytes.length + 2 < rawBytes.length) {
+    return `z.${toBase64Url(compressedBytes)}`;
+  }
+  return toBase64Url(rawBytes);
 }
 
 export function decodeShareState(encoded) {
-  if (!encoded || typeof encoded !== 'string') return null;
+  if (!encoded || typeof encoded !== 'string' || encoded.length > 32000) return null;
   try {
-    const bytes = fromBase64Url(encoded.trim());
+    const trimmed = encoded.trim();
+    const bytes = trimmed.startsWith('z.')
+      ? lzwDecompressBytes(fromBase64Url(trimmed.slice(2)))
+      : fromBase64Url(trimmed);
     const json = new TextDecoder().decode(bytes);
     const data = JSON.parse(json);
     if (!data || data.v !== 1) return null;
+
+    const safeTab = ['single', 'timeline', 'map', 'presets'].includes(data.tab) ? data.tab : 'single';
 
     const roadPlan =
       data.rp && typeof data.rp === 'object'
         ? {
             start: Array.isArray(data.rp.s)
-              ? { x: Number(data.rp.s[0]), y: Number(data.rp.s[1]) }
+              ? {
+                  x: Math.round(clampFinite(data.rp.s[0], 1, 1500, 235)),
+                  y: Math.round(clampFinite(data.rp.s[1], 1, 1500, 582)),
+                }
               : undefined,
             end: Array.isArray(data.rp.e)
-              ? { x: Number(data.rp.e[0]), y: Number(data.rp.e[1]) }
+              ? {
+                  x: Math.round(clampFinite(data.rp.e[0], 1, 1500, 740)),
+                  y: Math.round(clampFinite(data.rp.e[1], 1, 1500, 745)),
+                }
               : undefined,
             waypoints: Array.isArray(data.rp.w)
-              ? data.rp.w.map((pt) => ({ x: Number(pt[0]), y: Number(pt[1]) }))
+              ? data.rp.w.slice(0, 30).map((pt) => ({
+                  x: Math.round(clampFinite(pt?.[0], 1, 1500, 740)),
+                  y: Math.round(clampFinite(pt?.[1], 1, 1500, 745)),
+                }))
               : undefined,
-            completedTiles: data.rp.c,
-            moveSecondsPerTile: data.rp.m,
-            occupySecondsPerTile: data.rp.o,
-            pacingMode: data.rp.pm,
-            customSecondsPerTile: data.rp.cs,
-            lanes: data.rp.l,
-            nightPenaltyEnabled: data.rp.np !== undefined ? Boolean(data.rp.np) : true,
+            completedTiles: Math.floor(clampFinite(data.rp.c, 0, 5000, 0)),
+            moveSecondsPerTile: clampFinite(data.rp.m, 0, 3600, DEFAULT_ROAD_TIMING.moveSecondsPerTile),
+            occupySecondsPerTile: clampFinite(data.rp.o, 0, 3600, DEFAULT_ROAD_TIMING.occupySecondsPerTile),
+            pacingMode: ['sequential', 'relay', 'march_only', 'custom'].includes(data.rp.pm)
+              ? data.rp.pm
+              : 'sequential',
+            customSecondsPerTile: clampFinite(data.rp.cs, 0, 7200, 188),
+            lanes: 1,
+            nightPenaltyEnabled: true,
             autoTerrainAvoidance: data.rp.ata !== undefined ? Boolean(data.rp.ata) : true,
             useLiveDeparture: data.rp.uld !== undefined ? Boolean(data.rp.uld) : true,
-            departureAtMs: data.rp.da ?? undefined,
+            departureAtMs: Number.isFinite(Number(data.rp.da)) ? Number(data.rp.da) : undefined,
           }
         : undefined;
 
     const mapMarkers = Array.isArray(data.mm)
-      ? data.mm.map((m, idx) => ({
+      ? data.mm.slice(0, 200).map((m, idx) => ({
           id: `mk-shared-${idx}`,
-          name: m.n || `거점 ${idx + 1}`,
-          type: m.t || 'city',
-          level: m.lv ?? null,
-          x: Number(m.x) || 740,
-          y: Number(m.y) || 745,
-          owned: Boolean(m.ow),
-          note: m.nt || '',
+          name: String(m?.n || `거점 ${idx + 1}`).slice(0, 40),
+          type: ['city', 'gate', 'dock', 'keypoint'].includes(m?.t) ? m.t : 'city',
+          level: m?.lv == null ? null : clampFinite(m.lv, 1, 20, 10),
+          x: Math.round(clampFinite(m?.x, 1, 1500, 740)),
+          y: Math.round(clampFinite(m?.y, 1, 1500, 745)),
+          owned: Boolean(m?.ow),
+          note: String(m?.nt || '').slice(0, 80),
           verified: false,
         }))
       : undefined;
 
+    const sanitizedEvents = Array.isArray(data.ev)
+      ? data.ev.slice(0, 60).map(sanitizeTarget).filter(Boolean)
+      : undefined;
+
     return {
-      allianceName: data.an,
-      routeName: data.rn,
-      activeTab: data.tab,
-      anchorStock: data.as,
-      anchorTimeMs: data.at,
-      autoSyncEnabled: data.sync,
-      tickIntervalMinutes: data.ti,
-      baseHourlyRate: data.hr,
-      cap: data.cap,
-      targetGoalAmount: data.tg,
-      targetCheckTimeMs: data.tc,
-      boosts: Array.isArray(data.b) ? data.b : undefined,
-      rules: data.r,
-      singleTarget: data.st,
-      singleTargetTimeMs: data.stt,
-      events: Array.isArray(data.ev) ? data.ev : undefined,
+      allianceName: typeof data.an === 'string' ? data.an.slice(0, 40) : undefined,
+      routeName: typeof data.rn === 'string' ? data.rn.slice(0, 60) : undefined,
+      activeTab: safeTab,
+      anchorStock: Number.isFinite(Number(data.as)) ? clampFinite(data.as, 0, 100000, 0) : undefined,
+      anchorTimeMs: Number.isFinite(Number(data.at)) ? Number(data.at) : undefined,
+      autoSyncEnabled: data.sync !== undefined ? Boolean(data.sync) : undefined,
+      tickIntervalMinutes:
+        data.ti !== undefined ? clampFinite(data.ti, 1, 60, SEASON_META.tickIntervalMinutes) : undefined,
+      baseHourlyRate: Number.isFinite(Number(data.hr))
+        ? clampFinite(data.hr, 0, SEASON_META.maxHourlyRate, SEASON_META.defaultHourlyRate)
+        : undefined,
+      cap: Number.isFinite(Number(data.cap)) ? clampFinite(data.cap, 1, 100000, SEASON_META.defaultCap) : undefined,
+      targetGoalAmount: Number.isFinite(Number(data.tg)) ? clampFinite(data.tg, 1, 100000, 6000) : undefined,
+      targetCheckTimeMs: Number.isFinite(Number(data.tc)) ? Number(data.tc) : undefined,
+      boosts: Array.isArray(data.b) ? data.b.slice(0, 30) : undefined,
+      rules: data.r && typeof data.r === 'object' ? data.r : undefined,
+      singleTarget: sanitizeTarget(data.st),
+      singleTargetTimeMs: Number.isFinite(Number(data.stt)) ? Number(data.stt) : undefined,
+      events: sanitizedEvents,
       roadPlan,
       mapMarkers,
     };

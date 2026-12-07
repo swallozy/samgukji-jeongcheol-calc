@@ -3,10 +3,12 @@ import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
+  ArrowUpDown,
   ArrowUpRight,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  History,
   Plus,
   Sparkles,
   Trash2,
@@ -29,6 +31,8 @@ export function TimelinePlanner({
   onMoveEvent,
   onRemoveEvent,
   onAutoScheduleEta,
+  onSortEventsByTime,
+  onRecordStepConsumption,
   onLoadSample,
   onClearAll,
 }) {
@@ -74,8 +78,19 @@ export function TimelinePlanner({
                 title="현재 순서대로 정철이 모이는 즉시 진행할 때의 최단 시각으로 자동 맞춤"
                 onClick={onAutoScheduleEta}
               >
-                <Zap size={14} color="#e5a93c" />
+                <Zap size={14} className="icon-gold" />
                 최단 ETA 자동 맞추기
+              </button>
+            )}
+            {events.length >= 2 && onSortEventsByTime && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                title="예정 시각 빠른 순으로 일정 정렬"
+                onClick={onSortEventsByTime}
+              >
+                <ArrowUpDown size={14} />
+                시간순 정렬
               </button>
             )}
             <button type="button" className="btn btn-sm" onClick={onLoadSample}>
@@ -276,6 +291,18 @@ export function TimelinePlanner({
                           {isEditing ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                           수정
                         </button>
+                        {onRecordStepConsumption && (
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            title="이 단계의 정철을 차감하고 소모 이력에 기록한 뒤 일정에서 완료 처리합니다"
+                            disabled={step.cost.blockedByNoCityRule || step.cost.totalCost <= 0}
+                            onClick={() => onRecordStepConsumption(step)}
+                          >
+                            <History size={13} />
+                            집행 완료
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="btn btn-danger-ghost"
@@ -297,7 +324,7 @@ export function TimelinePlanner({
                     </div>
                     <div className="step-metric">
                       <div className="kpi-label">총 소모 정철</div>
-                      <div style={{ fontWeight: 800, fontSize: '15.5px', color: '#fbd37d' }}>
+                      <div style={{ fontWeight: 800, fontSize: '15.5px', color: 'var(--accent-gold-text)' }}>
                         -{step.cost.totalCost.toLocaleString()}
                       </div>
                     </div>
@@ -403,7 +430,7 @@ export function TimelinePlanner({
           >
             <div className="kpi-box">
               <div className="kpi-label">전체 일정 총 소모</div>
-              <div className="kpi-value" style={{ color: '#fbd37d' }}>
+              <div className="kpi-value" style={{ color: 'var(--accent-gold-text)' }}>
                 {simulation.summary.totalCost.toLocaleString()}
               </div>
             </div>

@@ -320,7 +320,7 @@ export function DateTimePicker({
       )}
 
       {clampedHint && (
-        <div className="muted-note" style={{ color: '#fbbf24' }}>
+        <div className="muted-note" style={{ color: 'var(--accent-amber)' }}>
           현재 시각 이전은 선택할 수 없어 가능한 가장 빠른 시각으로 맞춰졌습니다.
         </div>
       )}
@@ -436,7 +436,7 @@ export function DateTimePicker({
             aria-expanded={open}
             onClick={() => setOpen((prev) => !prev)}
           >
-            <Clock size={13} color="#e5a93c" />
+            <Clock size={13} color="var(--icon-gold)" />
             <span>{formatDateTimeKST(effectiveValueMs)}</span>
             <ChevronDown size={13} />
           </button>
@@ -494,7 +494,7 @@ export function DateTimePicker({
     <div id={id} className="dtp-inline-card">
       <div className="dtp-inline-preview num">
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-          <Clock size={14} color="#e5a93c" />
+          <Clock size={14} color="var(--icon-gold)" />
           <strong>{formatDateTimeKST(effectiveValueMs)}</strong>
         </span>
         {!allowPast && <span className="muted-note">현재 시각 이후만 선택 가능</span>}

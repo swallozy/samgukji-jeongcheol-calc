@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Compass,
   Copy,
+  Download,
   Flag,
   Layers,
   Lock,
@@ -49,6 +50,7 @@ import {
   worldToImagePixel,
 } from '@jeongcheol/core';
 import { DateTimePicker } from './DateTimePicker.jsx';
+import { renderRoadCardPng } from '../utils/exportCard.js';
 
 const TOOL_MODES = [
   { id: 'end', label: '목표 찍기', color: '#f5c66b' },
@@ -152,6 +154,7 @@ function CoordNumberInput({ value, onCommit, ariaLabel }) {
 
 export function SeasonMapPlanner({
   mapLocked = true,
+  theme = 'dark',
   allianceName,
   baseTimeMs,
   roadPlan,
@@ -160,6 +163,7 @@ export function SeasonMapPlanner({
   onMapMarkersChange,
   singleResult,
   onApplyMarkerToSiege,
+  onApplyArrivalToSingleSiege,
 }) {
   const viewportRef = useRef(null);
   const svgRef = useRef(null);
@@ -515,26 +519,51 @@ export function SeasonMapPlanner({
   const roadSummaryText = useMemo(() => {
     const pathText = route.points.map((p) => `(${p.x},${p.y})`).join(' → ');
     const lines = [
-      `[${SEASON_META.name}] ${allianceName || '동맹'} 길작 타일 브리핑`,
-      `• 경로: ${route.startRegion.name} 부근 → ${route.endRegion.name} 부근`,
-      `• 좌표: ${pathText}`,
-      `• 남은 길작: ${route.remainingTiles.toLocaleString()}타일 (총 ${route.rawTotalTiles.toLocaleString()}칸 중 완료 ${route.completedTiles.toLocaleString()}칸${
-        route.detourTiles > 0 ? ` · 우회 +${route.detourTiles}칸 포함` : ''
-      }${route.avoidTerrain ? ' · 산·강 자동우회' : ''})`,
-      `• 출발 → 도착: ${formatDateTimeKST(route.baseTimeMs)} → ${formatDateTimeKST(route.estimatedFinishMs)}`,
-      `• 예상 소요: ${formatRoadDuration(route.totalDurationMs)} (일반 ${route.secondsPerTile}초/칸${
-        route.nightPenaltyEnabled ? ` · 야간(02~09시) ${route.nightSecondsPerTile}초/칸` : ''
-      })`,
+      `📌 [${SEASON_META.name}] ${allianceName || '동맹'} 길작 타일 브리핑`,
+      '',
+      `🗺️ 경로: ${route.startRegion.name} 부근 → ${route.endRegion.name} 부근`,
+      `📍 좌표: ${pathText}`,
     ];
+    if (route.segments.length > 1) {
+      lines.push(
+        `   • 구간별: ${route.segments
+          .map((seg, i) => `${i + 1}구간 ${seg.tiles}타일`)
+          .join(' + ')}`
+      );
+    }
+    lines.push(
+      `🧱 남은 길작: ${route.remainingTiles.toLocaleString()}타일 (총 ${route.rawTotalTiles.toLocaleString()}칸 중 완료 ${route.completedTiles.toLocaleString()}칸${
+        route.detourTiles > 0 ? ` · 우회 +${route.detourTiles}칸 포함` : ''
+      })`,
+      '',
+      `⏱️ 출발 시각: ${formatDateTimeKST(route.baseTimeMs)}`,
+      `🏁 도착 예상: ${formatDateTimeKST(route.estimatedFinishMs)} (${formatRoadDuration(route.totalDurationMs)} 소요)`,
+      `   • 속도 기준: 주간 ${route.secondsPerTile}초/칸${
+        route.nightPenaltyEnabled ? ` · 야간(02~09시) ${route.nightSecondsPerTile}초/칸` : ''
+      }`
+    );
     if (route.hasTargetComparison) {
+      lines.push('');
       lines.push(
         route.canFinishBeforeTarget
-          ? `• 공성 비교: 목표 시각(${formatDateTimeKST(route.targetReadyTimeMs)}) 전 도착 가능 (${formatRoadDuration(route.marginMs)} 여유)`
-          : `• 공성 비교: 목표 시각보다 ${formatRoadDuration(Math.abs(route.marginMs))} 늦음 (선출발/인원 추가 필요)`
+          ? `✅ 공성 비교: 목표 시각(${formatDateTimeKST(route.targetReadyTimeMs)}) 전 도착 가능 (${formatRoadDuration(route.marginMs)} 여유)`
+          : `⚠️ 공성 비교: 목표 시각(${formatDateTimeKST(route.targetReadyTimeMs)})보다 ${formatRoadDuration(Math.abs(route.marginMs))} 늦음 (선출발/조정 필요)`
       );
     }
     return lines.join('\n');
   }, [route, allianceName]);
+
+  const handleDownloadRoadCard = async () => {
+    const { dataUrl } = await renderRoadCardPng({
+      theme,
+      allianceName,
+      route,
+    });
+    const link = document.createElement('a');
+    link.href = dataUrl;
+    link.download = `${(allianceName || '길작').replace(/[\\/:*?"<>|]/g, '_')}_길작브리핑.png`;
+    link.click();
+  };
 
   const handleCopyRoadNotice = async () => {
     try {
@@ -1434,10 +1463,10 @@ export function SeasonMapPlanner({
         <div className="card-header">
           <div>
             <h2 className="card-title">
-              <Route size={18} color="#e5a93c" />
+              <Route size={18} color="var(--icon-gold)" />
               {mapLocked ? '길작 도착 예상 시간 계산기' : '길작 타일 · 완료 시각 계산기'}
               <span className="badge badge-muted num" style={{ fontSize: '11px' }}>
-                <Moon size={11} color="#a78bfa" /> 02~09시 야간 ×3 자동
+                <Moon size={11} color="var(--accent-sky)" /> 02~09시 야간 ×3 자동
               </span>
             </h2>
             <p className="card-subtitle">
@@ -1445,15 +1474,25 @@ export function SeasonMapPlanner({
               {Math.round(roadPlan.occupySecondsPerTile / 60)}분) 및 야간(02:00~09:00 점령 3배)을 자동 반영해 도착 시각을 계산합니다.
             </p>
           </div>
-          <button
-            type="button"
-            className="btn btn-gold btn-sm"
-            style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
-            onClick={handleCopyRoadNotice}
-          >
-            {copiedNotice ? <Check size={14} /> : <Copy size={14} />}
-            {copiedNotice ? '복사됨!' : '길작 브리핑 복사'}
-          </button>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', flexShrink: 0 }}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              style={{ whiteSpace: 'nowrap' }}
+              onClick={handleDownloadRoadCard}
+            >
+              <Download size={14} /> PNG 저장
+            </button>
+            <button
+              type="button"
+              className="btn btn-gold btn-sm"
+              style={{ whiteSpace: 'nowrap' }}
+              onClick={handleCopyRoadNotice}
+            >
+              {copiedNotice ? <Check size={14} /> : <Copy size={14} />}
+              {copiedNotice ? '복사됨!' : '길작 브리핑 복사'}
+            </button>
+          </div>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
@@ -1462,7 +1501,7 @@ export function SeasonMapPlanner({
             <div className="road-endpoint-row">
               <div className="field" style={{ flex: 1 }}>
                 <label>
-                  <span style={{ color: '#6ee7b7' }}>출발 좌표 (시작 지점)</span>
+                  <span style={{ color: 'var(--accent-emerald)' }}>출발 좌표 (시작 지점)</span>
                   <span className="muted-note">{route.startRegion.name} 부근</span>
                 </label>
                 <div className="input-row">
@@ -1492,7 +1531,7 @@ export function SeasonMapPlanner({
 
               <div className="field" style={{ flex: 1 }}>
                 <label>
-                  <span style={{ color: '#fbd37d' }}>도착 좌표 (목표 지점)</span>
+                  <span style={{ color: 'var(--accent-gold-text)' }}>도착 좌표 (목표 지점)</span>
                   <span className="muted-note">{route.endRegion.name} 부근</span>
                 </label>
                 <div className="input-row">
@@ -1688,6 +1727,15 @@ export function SeasonMapPlanner({
                 ))}
               </div>
             )}
+            {route.segments.length > 1 && (
+              <div className="chip-row" style={{ marginTop: '4px' }}>
+                {route.segments.map((seg, idx) => (
+                  <span key={`seg-${idx}`} className="badge badge-muted num">
+                    {idx + 1}구간 ({seg.from.x},{seg.from.y}→{seg.to.x},{seg.to.y}): {seg.tiles}타일
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* 길작 속도 · 차감 설정 */}
@@ -1778,7 +1826,7 @@ export function SeasonMapPlanner({
           <div className="kpi-grid num">
             <div className="kpi-box">
               <div className="kpi-label">남은 길작 타일</div>
-              <div className="kpi-value" style={{ color: '#fbd37d' }}>
+              <div className="kpi-value" style={{ color: 'var(--accent-gold-text)' }}>
                 {route.remainingTiles.toLocaleString()}타일
               </div>
               <div className="muted-note" style={{ fontSize: '11.5px', marginTop: 2 }}>
@@ -1814,14 +1862,14 @@ export function SeasonMapPlanner({
             </div>
           </div>
 
-          {/* 단건 공성 계산기 목표 시각과의 비교 */}
+          {/* 단건 공성 계산기 목표 시각과의 비교 및 연동 */}
           {route.hasTargetComparison && (
             <div className={`alert-line num ${route.canFinishBeforeTarget ? 'info' : 'warn'}`}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px' }}>
                 {route.canFinishBeforeTarget ? (
-                  <CheckCircle2 size={16} color="#34d399" />
+                  <CheckCircle2 size={16} color="var(--accent-emerald)" />
                 ) : (
-                  <AlertTriangle size={16} color="#fbbf24" />
+                  <AlertTriangle size={16} color="var(--accent-amber)" />
                 )}
                 <span>
                   {route.canFinishBeforeTarget ? (
@@ -1837,6 +1885,15 @@ export function SeasonMapPlanner({
                   )}
                 </span>
               </span>
+              {onApplyArrivalToSingleSiege && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => onApplyArrivalToSingleSiege(route.estimatedFinishMs)}
+                >
+                  도착 시각으로 단건 공성 맞추기
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -1853,7 +1910,7 @@ export function SeasonMapPlanner({
             <div className="card-header" style={{ marginBottom: '10px' }}>
               <div>
                 <h2 className="card-title">
-                  <Lock size={17} color="#94a3b8" />
+                  <Lock size={17} color="var(--text-muted)" />
                   W2 시즌 지도
                   <span className="badge badge-muted">미개발 · 일시 잠금</span>
                 </h2>
@@ -1869,7 +1926,7 @@ export function SeasonMapPlanner({
           <section className="card">
             <div className="card-header" style={{ marginBottom: '10px' }}>
               <h2 className="card-title" style={{ fontSize: '15px' }}>
-                <Compass size={16} color="#e5a93c" />
+                <Compass size={16} color="var(--icon-gold)" />
                 W2 좌표 · 길작 계산 기준
               </h2>
             </div>

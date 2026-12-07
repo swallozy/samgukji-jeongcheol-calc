@@ -8,7 +8,7 @@
     "web"
   ],
   "scripts": {
-    "test": "node --test core/test/*.test.js",
+    "test": "node --test core/test/*.test.js web/test/*.test.js",
     "dev": "npm --workspace=web run dev",
     "build": "npm --workspace=web run build",
     "preview": "npm --workspace=web run preview"

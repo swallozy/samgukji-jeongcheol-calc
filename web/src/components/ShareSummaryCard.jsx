@@ -9,6 +9,7 @@ import {
 import { buildCardPayload, renderSiegeCardPng } from '../utils/exportCard.js';
 
 export function ShareSummaryCard({
+  theme = 'dark',
   activeTab,
   allianceName,
   routeName,
@@ -81,7 +82,7 @@ export function ShareSummaryCard({
       singleResult,
       simulation,
     });
-    renderSiegeCardPng(payload).then(({ dataUrl, blob }) => {
+    renderSiegeCardPng({ ...payload, theme }).then(({ dataUrl, blob }) => {
       if (!cancelled) {
         setCardPreviewUrl(dataUrl);
         setCardBlob(blob);
@@ -91,6 +92,7 @@ export function ShareSummaryCard({
       cancelled = true;
     };
   }, [
+    theme,
     activeTab,
     allianceName,
     routeName,
@@ -144,7 +146,7 @@ export function ShareSummaryCard({
       <div className="card-header">
         <div>
           <h2 className="card-title">
-            <MessageSquareShare size={18} color="#e5a93c" />
+            <MessageSquareShare size={18} color="var(--icon-gold)" />
             공지 · 결과 카드 내보내기
           </h2>
           <p className="card-subtitle">

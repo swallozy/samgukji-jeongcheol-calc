@@ -55,6 +55,7 @@ export function StatusPanel({
   const [forecastMode, setForecastMode] = useState('amount-to-time');
   const [copiedForecast, setCopiedForecast] = useState(false);
   const [rulesExpanded, setRulesExpanded] = useState(false);
+  const [compactView, setCompactView] = useState(false);
 
   // 보유 정철 입력 중 10초/5초 타이머나 빈 문자열 보정과 충돌하지 않도록 로컬 초안 문자열 관리
   const [isEditingStock, setIsEditingStock] = useState(false);
@@ -129,10 +130,10 @@ export function StatusPanel({
 
   return (
     <section className="card">
-      <div className="card-header">
+      <div className={`card-header ${compactView ? 'compact' : ''}`}>
         <div>
           <h2 className="card-title">
-            <Database size={18} color="#e5a93c" />
+            <Database size={18} color="var(--icon-gold)" />
             동맹 정철 현재 상태
             {autoSyncEnabled ? (
               <span className="badge badge-emerald">
@@ -156,11 +157,41 @@ export function StatusPanel({
             className="btn btn-sm"
             onClick={() => onToggleAutoSync(!autoSyncEnabled)}
           >
-            {autoSyncEnabled ? <Pause size={14} /> : <Play size={14} color="#34d399" />}
+            {autoSyncEnabled ? <Pause size={14} /> : <Play size={14} color="var(--accent-emerald)" />}
             {autoSyncEnabled ? '일시정지 (수동 고정)' : '실시간 5분 동기화 켜기'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => setCompactView((prev) => !prev)}
+          >
+            {compactView ? '상세 펼치기' : '간단히 접기'}
+            {compactView ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
           </button>
         </div>
       </div>
+
+      {compactView ? (
+        <div
+          className="stock-meter"
+          style={{ marginTop: '12px', paddingTop: '12px' }}
+        >
+          <span className="num" style={{ fontSize: '13.5px' }}>
+            현재 보유 <strong style={{ color: 'var(--accent-gold-text)' }}>{currentStock.toLocaleString()}</strong> /{' '}
+            {cap.toLocaleString()} · 실효 생산{' '}
+            <strong style={{ color: 'var(--accent-emerald)' }}>+{effectiveStartRate}/시간</strong>
+            {autoSyncEnabled && liveAnchor?.msUntilNextTick !== null && !liveAnchor?.reachedCap && (
+              <span className="muted-note" style={{ marginLeft: '10px' }}>
+                다음 +{liveAnchor.nextTickGain} 정산까지 {formatCountdownMmSs(liveAnchor.msUntilNextTick)}
+              </span>
+            )}
+          </span>
+          <div className="progress-track" style={{ maxWidth: '280px' }} title={`보유율 ${fillPercent.toFixed(1)}%`}>
+            <div className="progress-fill" style={{ width: `${fillPercent}%` }} />
+          </div>
+        </div>
+      ) : (
+        <>
 
       <div className="status-grid">
         <div className="field">
@@ -177,7 +208,7 @@ export function StatusPanel({
               className="dtp-trigger dtp-locked num"
               title="실시간 자동 동기화 중에는 현재 시각으로 자동 갱신됩니다. 기준 시각을 직접 설정하려면 우측 [일시정지 (수동 고정)]을 눌러 주세요."
             >
-              <Clock size={13} color="#34d399" />
+              <Clock size={13} color="var(--accent-emerald)" />
               <span>{formatDateTimeKST(baseTimeMs)}</span>
               <span className="dtp-lock-tag">실시간</span>
             </div>
@@ -223,7 +254,7 @@ export function StatusPanel({
             }}
           />
           {autoSyncEnabled && accumulatedGain > 0 && (
-            <span className="muted-note num" style={{ color: '#6ee7b7' }}>
+            <span className="muted-note num" style={{ color: 'var(--accent-emerald)' }}>
               +{accumulatedGain.toLocaleString()} 자동 반영됨 ({liveAnchor?.completedTicks ?? 0}회 정산)
             </span>
           )}
@@ -231,7 +262,7 @@ export function StatusPanel({
             effectiveStartRate > 0 &&
             !liveAnchor?.reachedCap &&
             liveAnchor?.msUntilNextTick !== null && (
-              <span className="muted-note num" style={{ color: '#fbd37d' }}>
+              <span className="muted-note num" style={{ color: 'var(--accent-gold-text)' }}>
                 다음 +{liveAnchor.nextTickGain.toLocaleString()} 정산까지{' '}
                 {formatCountdownMmSs(liveAnchor.msUntilNextTick)}
               </span>
@@ -322,7 +353,7 @@ export function StatusPanel({
           onClick={() => setRulesExpanded((prev) => !prev)}
         >
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
-            <ShieldAlert size={15} color="#e5a93c" />
+            <ShieldAlert size={15} color="var(--icon-gold)" />
             <strong style={{ fontSize: '13.5px' }}>성지 연결 규칙</strong>
             <span className="badge badge-gold">상시 적용</span>
             <span className="muted-note" style={{ margin: 0 }}>
@@ -368,7 +399,7 @@ export function StatusPanel({
         </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '14px', fontSize: '13px' }}>
           <span className="num">
-            <Gauge size={14} style={{ verticalAlign: '-2px', marginRight: 5, color: '#e5a93c' }} />
+            <Gauge size={14} style={{ verticalAlign: '-2px', marginRight: 5, color: 'var(--icon-gold)' }} />
             실효 생산: <strong>+{effectiveStartRate.toLocaleString()}/시간</strong>
             {isImmediateRateCapped
               ? ` (상한 ${maxHourlyRate}/시간 적용 · 합산 ${rawStartRate}/시간)`
@@ -447,7 +478,7 @@ export function StatusPanel({
             <div className="kpi-grid num">
               <div className="kpi-box">
                 <div className="kpi-label">추가 필요 정철</div>
-                <div className="kpi-value" style={{ color: '#fbd37d' }}>
+                <div className="kpi-value" style={{ color: 'var(--accent-gold-text)' }}>
                   {targetReach.neededAmount > 0
                     ? `+${targetReach.neededAmount.toLocaleString()}`
                     : '0 (달성)'}
@@ -520,7 +551,7 @@ export function StatusPanel({
               <div className="kpi-grid num">
                 <div className="kpi-box">
                   <div className="kpi-label">예상 보유 정철</div>
-                  <div className="kpi-value" style={{ color: '#fbd37d' }}>
+                  <div className="kpi-value" style={{ color: 'var(--accent-gold-text)' }}>
                     {stockAtTime.projectedStock.toLocaleString()}
                     <span style={{ fontSize: '12px', fontWeight: 500, color: 'var(--text-secondary)' }}>
                       {' '}
@@ -565,6 +596,8 @@ export function StatusPanel({
           </div>
         )}
       </div>
+        </>
+      )}
     </section>
   );
 }

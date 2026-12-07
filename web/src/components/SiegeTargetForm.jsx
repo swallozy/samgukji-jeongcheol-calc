@@ -157,11 +157,11 @@ export function SiegeTargetForm({ value, onChange, rules, isFirstNoCityStep = tr
           }}
         >
           {cost.penaltyExemptReason === 'no_city' ? (
-            <div className="muted-note" style={{ color: '#7dd3fc' }}>
+            <div className="muted-note" style={{ color: 'var(--accent-sky)' }}>
               ℹ️ 규칙 3 적용: 동맹에 성지가 없으므로 거리 페널티 없이 기본 수량만 소모됩니다.
             </div>
           ) : cost.penaltyExemptReason === 'pre_phase' ? (
-            <div className="muted-note" style={{ color: '#7dd3fc' }}>
+            <div className="muted-note" style={{ color: 'var(--accent-sky)' }}>
               ℹ️ 성지 연결 규칙이 미적용 상태로 설정되어 거리 페널티가 적용되지 않습니다.
             </div>
           ) : (
@@ -206,9 +206,9 @@ export function SiegeTargetForm({ value, onChange, rules, isFirstNoCityStep = tr
               </div>
               <div className="muted-note num">
                 적용 규칙: {cost.level ? `${cost.level}레벨` : '목표'} 기준 간격 1칸당{' '}
-                <strong style={{ color: '#f5c66b' }}>{cost.unitPenalty.toLocaleString()}</strong> ×{' '}
+                <strong style={{ color: 'var(--accent-gold-text)' }}>{cost.unitPenalty.toLocaleString()}</strong> ×{' '}
                 {cost.distanceCount}칸 ={' '}
-                <strong style={{ color: '#fbbf24' }}>+{cost.penaltyCost.toLocaleString()}</strong>
+                <strong style={{ color: 'var(--accent-amber)' }}>+{cost.penaltyCost.toLocaleString()}</strong>
               </div>
             </>
           )}
@@ -238,7 +238,7 @@ export function SiegeTargetForm({ value, onChange, rules, isFirstNoCityStep = tr
             </>
           )}
         </span>
-        <span style={{ fontSize: '15px', fontWeight: 800, color: '#f5c66b' }}>
+        <span style={{ fontSize: '15px', fontWeight: 800, color: 'var(--accent-gold-text)' }}>
           총 필요 정철: {cost.totalCost.toLocaleString()}
         </span>
       </div>

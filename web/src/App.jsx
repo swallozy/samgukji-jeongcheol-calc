@@ -1,15 +1,17 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Bookmark,
   BookOpen,
   Calculator,
   CalendarRange,
   Check,
   Link2,
   Lock,
-  Map as MapIcon,
+  Moon,
   RotateCcw,
   Route,
   Shield,
+  Sun,
 } from 'lucide-react';
 import {
   alignToTickGrid,
@@ -34,7 +36,22 @@ import { TimelinePlanner } from './components/TimelinePlanner.jsx';
 import { ShareSummaryCard } from './components/ShareSummaryCard.jsx';
 import { ReferenceModal } from './components/ReferenceModal.jsx';
 import { SeasonMapPlanner } from './components/SeasonMapPlanner.jsx';
+import { PresetsHistoryPanel } from './components/PresetsHistoryPanel.jsx';
 import { decodeShareState, encodeShareState } from './utils/shareLink.js';
+import {
+  BUILTIN_PRESETS,
+  clearRecoverableDraft,
+  extractPresetSnapshot,
+  loadConsumptionHistory,
+  loadRecoverableDraft,
+  loadTheme,
+  loadUserPresets,
+  materializePresetState,
+  saveConsumptionHistory,
+  saveDraftState,
+  saveTheme,
+  saveUserPresets,
+} from './utils/storage.js';
 
 const STORAGE_KEY = 'samgukji-w2-jeongcheol-calc:v4';
 const LEGACY_V3_KEY = 'samgukji-w2-jeongcheol-calc:v3';
@@ -148,7 +165,7 @@ function normalizeLoadedState(parsed, fresh) {
       : fresh.targetCheckTimeMs;
 
   const cleanedPresets = Array.isArray(parsed.rules?.presets)
-    ? parsed.rules.presets.filter((p) => p.id !== 'custom')
+    ? parsed.rules.presets.filter((p) => p && p.id !== 'custom')
     : null;
   const cleanedBrackets =
     Array.isArray(parsed.rules?.brackets) && parsed.rules.brackets.length > 0
@@ -170,7 +187,14 @@ function normalizeLoadedState(parsed, fresh) {
     'city-11';
 
   const normalizedEvents = Array.isArray(parsed.events)
-    ? parsed.events.map((ev) => sanitizeTargetPreset(ev, normalizedRules.presets, fallbackPresetId))
+    ? parsed.events
+        .slice(0, 60)
+        .map((ev) => sanitizeTargetPreset(ev, normalizedRules.presets, fallbackPresetId))
+        .map((ev) =>
+          ev && Number.isFinite(Number(ev.scheduledAt))
+            ? ev
+            : { ...ev, scheduledAt: nowMs + 2 * 3600000 }
+        )
     : fresh.events;
 
   const normalizedSingleTarget = parsed.singleTarget
@@ -181,34 +205,46 @@ function normalizeLoadedState(parsed, fresh) {
       )
     : fresh.singleTarget;
 
+  const safeCap = Number.isFinite(Number(parsed.cap))
+    ? Math.min(100000, Math.max(1, Number(parsed.cap)))
+    : fresh.cap;
+
+  const rawStock = Number.isFinite(Number(parsed.anchorStock))
+    ? Number(parsed.anchorStock)
+    : Number.isFinite(Number(parsed.currentStock))
+    ? Number(parsed.currentStock)
+    : fresh.anchorStock;
+
   return {
     ...fresh,
     ...parsed,
-    allianceName: parsed.allianceName ?? fresh.allianceName,
-    routeName: parsed.routeName ?? fresh.routeName,
-    activeTab: parsed.activeTab ?? fresh.activeTab,
+    allianceName:
+      typeof parsed.allianceName === 'string'
+        ? parsed.allianceName.slice(0, 40)
+        : fresh.allianceName,
+    routeName:
+      typeof parsed.routeName === 'string' ? parsed.routeName.slice(0, 60) : fresh.routeName,
+    activeTab: ['single', 'timeline', 'map', 'presets'].includes(parsed.activeTab)
+      ? parsed.activeTab
+      : fresh.activeTab,
     baseHourlyRate: Number.isFinite(Number(parsed.baseHourlyRate))
       ? Math.min(SEASON_META.maxHourlyRate, Math.max(0, Number(parsed.baseHourlyRate)))
       : fresh.baseHourlyRate,
-    cap: Number.isFinite(Number(parsed.cap)) ? Number(parsed.cap) : fresh.cap,
+    cap: safeCap,
     targetGoalAmount: Number.isFinite(Number(parsed.targetGoalAmount))
-      ? Number(parsed.targetGoalAmount)
+      ? Math.min(safeCap, Math.max(1, Number(parsed.targetGoalAmount)))
       : fresh.targetGoalAmount,
-    boosts: Array.isArray(parsed.boosts) ? parsed.boosts : fresh.boosts,
+    boosts: Array.isArray(parsed.boosts) ? parsed.boosts.slice(0, 30) : fresh.boosts,
     events: normalizedEvents,
     singleTarget: normalizedSingleTarget,
-    anchorStock: Number.isFinite(Number(parsed.anchorStock))
-      ? Number(parsed.anchorStock)
-      : Number.isFinite(Number(parsed.currentStock))
-      ? Number(parsed.currentStock)
-      : fresh.anchorStock,
+    anchorStock: Math.min(safeCap, Math.max(0, rawStock)),
     anchorTimeMs: Number.isFinite(Number(parsed.anchorTimeMs))
       ? Number(parsed.anchorTimeMs)
       : nowMs,
     autoSyncEnabled: parsed.autoSyncEnabled !== undefined ? Boolean(parsed.autoSyncEnabled) : true,
     tickIntervalMinutes:
       parsed.tickIntervalMinutes !== undefined && Number.isFinite(Number(parsed.tickIntervalMinutes))
-        ? Number(parsed.tickIntervalMinutes)
+        ? Math.min(60, Math.max(1, Number(parsed.tickIntervalMinutes)))
         : 5,
     singleTargetTimeMs,
     targetCheckTimeMs,
@@ -217,6 +253,8 @@ function normalizeLoadedState(parsed, fresh) {
       ? {
           ...fresh.roadPlan,
           ...parsed.roadPlan,
+          lanes: 1,
+          nightPenaltyEnabled: true,
           start: parsed.roadPlan.start
             ? { ...fresh.roadPlan.start, ...parsed.roadPlan.start }
             : fresh.roadPlan.start,
@@ -224,18 +262,17 @@ function normalizeLoadedState(parsed, fresh) {
             ? { ...fresh.roadPlan.end, ...parsed.roadPlan.end }
             : fresh.roadPlan.end,
           waypoints: Array.isArray(parsed.roadPlan.waypoints)
-            ? parsed.roadPlan.waypoints
+            ? parsed.roadPlan.waypoints.slice(0, 30)
             : fresh.roadPlan.waypoints,
         }
       : fresh.roadPlan,
     mapMarkers: (() => {
       if (!Array.isArray(parsed.mapMarkers)) return fresh.mapMarkers;
-      // 기존 v4 초기 5개 기본 마커만 있던 사용자는 신규 서부·부두·관문 검증 마커까지 자동 병합
       const hasOnlyLegacyDefaults =
         parsed.mapMarkers.length <= 5 &&
         !parsed.mapMarkers.some((m) => m?.id === 'mk-wuling-wuyang') &&
         parsed.mapMarkers.every((m) => String(m?.id || '').startsWith('mk-'));
-      if (!hasOnlyLegacyDefaults) return parsed.mapMarkers;
+      if (!hasOnlyLegacyDefaults) return parsed.mapMarkers.slice(0, 200);
       const byId = new Map(parsed.mapMarkers.map((m) => [m.id, m]));
       return W2_VERIFIED_MARKERS.map((def) => {
         const prev = byId.get(def.id);
@@ -256,6 +293,7 @@ function loadInitialContext() {
         return {
           state: normalizeLoadedState(decoded, fresh),
           openedFromShare: true,
+          recoverableDraft: null,
         };
       }
     }
@@ -263,35 +301,44 @@ function loadInitialContext() {
     // Ignore malformed query string
   }
 
-  try {
-    const rawV4 = localStorage.getItem(STORAGE_KEY);
-    if (rawV4) {
-      return {
-        state: normalizeLoadedState(JSON.parse(rawV4), fresh),
-        openedFromShare: false,
-      };
-    }
-    const rawV3 = localStorage.getItem(LEGACY_V3_KEY);
-    if (rawV3) {
-      return {
-        state: normalizeLoadedState(JSON.parse(rawV3), fresh),
-        openedFromShare: false,
-      };
-    }
-  } catch {
-    // Ignore invalid storage
-  }
-
-  return { state: fresh, openedFromShare: false };
+  // 공용 초기 홈 화면: 새로고침 시 항상 기본값으로 시작하고, 직전 미저장 작업만 1클릭 복구 후보로 보관
+  return {
+    state: fresh,
+    openedFromShare: false,
+    recoverableDraft: loadRecoverableDraft(),
+  };
 }
 
 export function App() {
   const [initialContext] = useState(loadInitialContext);
   const [state, setState] = useState(initialContext.state);
+  const [theme, setTheme] = useState(loadTheme);
+  const [userPresets, setUserPresets] = useState(loadUserPresets);
+  const [consumptionHistory, setConsumptionHistory] = useState(loadConsumptionHistory);
   const [showShareBanner, setShowShareBanner] = useState(initialContext.openedFromShare);
+  const [recoverableDraft, setRecoverableDraft] = useState(initialContext.recoverableDraft);
   const [refOpen, setRefOpen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [savedSharePreset, setSavedSharePreset] = useState(false);
   const [liveNowMs, setLiveNowMs] = useState(() => Date.now());
+  const hasUserModifiedRef = useRef(false);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', theme === 'light' ? '#f4f6f9' : '#09090b');
+    }
+    saveTheme(theme);
+  }, [theme]);
+
+  useEffect(() => {
+    saveUserPresets(userPresets);
+  }, [userPresets]);
+
+  useEffect(() => {
+    saveConsumptionHistory(consumptionHistory);
+  }, [consumptionHistory]);
 
   // 1초마다 카운트다운 및 정산 시점 확인, 탭 복귀 시 즉시 동기화
   useEffect(() => {
@@ -309,29 +356,11 @@ export function App() {
     };
   }, [state.autoSyncEnabled]);
 
-  // 같은 브라우저 다른 탭 간 상태 동기화
   useEffect(() => {
-    const onStorage = (event) => {
-      if (event.key === STORAGE_KEY && event.newValue) {
-        try {
-          const parsed = JSON.parse(event.newValue);
-          setState((prev) => normalizeLoadedState(parsed, prev));
-        } catch {
-          // Ignore invalid JSON
-        }
-      }
-    };
-    window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
-  }, []);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // Ignore storage quota issues
-    }
-  }, [state]);
+    // 공유 링크 열람 중에는 사용자의 기존 미저장 초안을 덮어쓰지 않음
+    if (initialContext.openedFromShare || !hasUserModifiedRef.current) return;
+    saveDraftState(state);
+  }, [state, initialContext.openedFromShare]);
 
   const liveAnchor = useMemo(
     () =>
@@ -368,10 +397,14 @@ export function App() {
     ? liveAnchor.currentStock
     : Math.min(state.cap, Math.floor(state.anchorStock));
 
-  const updateState = (patch) => setState((prev) => ({ ...prev, ...patch }));
+  const updateState = (patch) => {
+    hasUserModifiedRef.current = true;
+    setState((prev) => ({ ...prev, ...patch }));
+  };
 
   // 생산량/상한/제철소 변경 시 과거 누적분을 현재 시각 스냅샷으로 확정해 소급 왜곡 방지
   const updateWithSnapshot = (buildPatch) => {
+    hasUserModifiedRef.current = true;
     const now = Date.now();
     setLiveNowMs(now);
     setState((prev) => {
@@ -731,12 +764,154 @@ export function App() {
 
   const handleResetAll = () => {
     const now = Date.now();
+    hasUserModifiedRef.current = false;
+    clearRecoverableDraft();
+    setRecoverableDraft(null);
     setLiveNowMs(now);
     setShowShareBanner(false);
     if (window.location.search) {
       window.history.replaceState({}, '', window.location.pathname);
     }
     setState(createInitialState(now));
+  };
+
+  const handleSortEventsByTime = () => {
+    updateState({
+      events: [...state.events].sort((a, b) => Number(a.scheduledAt) - Number(b.scheduledAt)),
+    });
+  };
+
+  const handleRecordConsumption = ({
+    targetLabel,
+    totalCost,
+    note = '',
+    deductFromStock = true,
+    source = '단건 공성',
+  }) => {
+    const now = Date.now();
+    const cost = Math.max(0, Math.floor(Number(totalCost) || 0));
+    const stockBefore = effectiveCurrentStock;
+    const stockAfter = deductFromStock ? Math.max(0, stockBefore - cost) : stockBefore;
+
+    const entry = {
+      id: `hist-${now}-${Math.random().toString(36).slice(2, 6)}`,
+      executedAtMs: now,
+      allianceName: state.allianceName || '우리 동맹',
+      targetLabel: targetLabel || '공성 주둔지',
+      totalCost: cost,
+      stockBefore,
+      stockAfter,
+      note,
+      source,
+    };
+    setConsumptionHistory((prev) => [entry, ...prev].slice(0, 200));
+
+    if (deductFromStock) {
+      hasUserModifiedRef.current = true;
+      setLiveNowMs(now);
+      setState((prev) => ({
+        ...prev,
+        anchorStock: stockAfter,
+        anchorTimeMs: prev.autoSyncEnabled
+          ? alignToTickGrid(now, SEASON_META.tickIntervalMinutes * 60000, SEASON_META.tickGridOffsetMs)
+          : now,
+      }));
+    }
+  };
+
+  const handleRecordStepConsumption = (step) => {
+    handleRecordConsumption({
+      targetLabel: step.cost.presetLabel,
+      totalCost: step.cost.totalCost,
+      note: step.cost.isConnected
+        ? step.cost.isEnemyZone
+          ? '관로 연결 · 타 진영 +50%'
+          : '관로 연결'
+        : `관로 미연결 ${step.cost.distanceCount}칸${step.cost.isEnemyZone ? ' · 타 진영 +50%' : ''}`,
+      deductFromStock: true,
+      source: '연쇄 일정',
+    });
+    updateState({
+      events: state.events.filter((ev) => ev.id !== step.id),
+    });
+  };
+
+  const handleSaveCurrentAsPreset = (name) => {
+    const created = {
+      id: `preset-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: String(name || '저장된 세팅').slice(0, 60),
+      builtin: false,
+      savedAtMs: Date.now(),
+      snapshot: extractPresetSnapshot(state),
+    };
+    setUserPresets((prev) => [created, ...prev].slice(0, 50));
+  };
+
+  const handleApplyPreset = (preset) => {
+    const now = Date.now();
+    hasUserModifiedRef.current = true;
+    setLiveNowMs(now);
+    setShowShareBanner(false);
+    setRecoverableDraft(null);
+    if (window.location.search) {
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+    const materialized = materializePresetState(preset, createInitialState(now), now);
+    setState(normalizeLoadedState({ ...materialized, activeTab: 'single' }, createInitialState(now)));
+  };
+
+  const handleCopyPresetLink = async (preset) => {
+    const now = Date.now();
+    const materialized = materializePresetState(preset, createInitialState(now), now);
+    const encoded = encodeShareState(materialized);
+    const url = `${window.location.origin}${window.location.pathname}?s=${encoded}`;
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = url;
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textarea);
+    }
+  };
+
+  const handleImportPresetsJson = (parsed) => {
+    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.presets)) {
+      return { ok: false, error: 'presets 배열을 포함한 올바른 백업 JSON이 아닙니다.' };
+    }
+    const validPresets = parsed.presets
+      .filter((p) => p && typeof p.name === 'string' && p.snapshot && !p.builtin)
+      .slice(0, 30)
+      .map((p, idx) => ({
+        ...p,
+        id: `imported-${Date.now()}-${idx}`,
+        builtin: false,
+        savedAtMs: Number(p.savedAtMs) || Date.now(),
+      }));
+    if (validPresets.length === 0) {
+      return { ok: false, error: '가져올 사용자 프리셋 항목이 없습니다.' };
+    }
+    setUserPresets((prev) => [...validPresets, ...prev].slice(0, 50));
+    if (Array.isArray(parsed.history)) {
+      const validHistory = parsed.history
+        .filter((h) => h && typeof h.targetLabel === 'string' && Number.isFinite(Number(h.totalCost)))
+        .slice(0, 100);
+      if (validHistory.length > 0) {
+        setConsumptionHistory((prev) => [...validHistory, ...prev].slice(0, 200));
+      }
+    }
+    return { ok: true };
+  };
+
+  const handleRestoreDraft = () => {
+    if (!recoverableDraft?.state) return;
+    const now = Date.now();
+    hasUserModifiedRef.current = true;
+    setLiveNowMs(now);
+    setState(normalizeLoadedState(recoverableDraft.state, createInitialState(now)));
+    setRecoverableDraft(null);
   };
 
   return (
@@ -770,6 +945,15 @@ export function App() {
             <BookOpen size={15} />
             W2 기준표 · 편집
           </button>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            title={theme === 'dark' ? '화이트(라이트) 모드로 전환' : '다크 모드로 전환'}
+            onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+          >
+            {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+            {theme === 'dark' ? '라이트' : '다크'}
+          </button>
           <button type="button" className="btn btn-ghost" onClick={handleResetAll}>
             <RotateCcw size={15} />
             초기화
@@ -780,18 +964,58 @@ export function App() {
       {showShareBanner && (
         <div className="shared-banner">
           <span>
-            🔗 <strong>공유 링크</strong>에서 불러온 공성 계획입니다. 기준 시점 이후 흐른 시간만큼 현재 정철이 자동 계산되어 반영되었습니다.
+            🔗 <strong>공유된 화면 세팅</strong>을 보고 있습니다. 기존에 저장된 프리셋과 소모 이력은 안전하게 분리되어 유지됩니다.
           </span>
-          <button
-            type="button"
-            className="btn btn-sm btn-ghost"
-            onClick={() => {
-              setShowShareBanner(false);
-              window.history.replaceState({}, '', window.location.pathname);
-            }}
-          >
-            확인
-          </button>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+            <button
+              type="button"
+              className="btn btn-gold btn-sm"
+              onClick={() => {
+                handleSaveCurrentAsPreset(`${state.allianceName || '공유'} · ${state.routeName || '세팅'}`);
+                setSavedSharePreset(true);
+                setTimeout(() => setSavedSharePreset(false), 1800);
+              }}
+            >
+              {savedSharePreset ? <Check size={14} /> : <Bookmark size={14} />}
+              {savedSharePreset ? '프리셋에 저장됨!' : '내 프리셋으로 저장'}
+            </button>
+            <button type="button" className="btn btn-sm" onClick={handleResetAll}>
+              공용 기본 홈으로
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              onClick={() => {
+                setShowShareBanner(false);
+                window.history.replaceState({}, '', window.location.pathname);
+              }}
+            >
+              계속 보기
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!showShareBanner && recoverableDraft && (
+        <div className="shared-banner">
+          <span>
+            💾 직전 브라우저 세션에서 수정하던 미저장 작업이 있습니다. (현재는 공용 기본값으로 시작됨)
+          </span>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+            <button type="button" className="btn btn-gold btn-sm" onClick={handleRestoreDraft}>
+              직전 작업 불러오기
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              onClick={() => {
+                clearRecoverableDraft();
+                setRecoverableDraft(null);
+              }}
+            >
+              무시하고 지우기
+            </button>
+          </div>
         </div>
       )}
 
@@ -890,6 +1114,16 @@ export function App() {
           <button
             type="button"
             role="tab"
+            aria-selected={state.activeTab === 'presets'}
+            className={`tab-btn ${state.activeTab === 'presets' ? 'active' : ''}`}
+            onClick={() => updateState({ activeTab: 'presets' })}
+          >
+            <Bookmark size={16} />
+            이력 · 프리셋 ({consumptionHistory.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
             aria-disabled="true"
             disabled
             className="tab-btn"
@@ -909,6 +1143,7 @@ export function App() {
         <div style={{ marginTop: '16px' }}>
           <SeasonMapPlanner
             mapLocked
+            theme={theme}
             allianceName={state.allianceName}
             baseTimeMs={effectiveBaseTimeMs}
             roadPlan={state.roadPlan}
@@ -916,6 +1151,15 @@ export function App() {
             mapMarkers={state.mapMarkers}
             onMapMarkersChange={(mapMarkers) => updateState({ mapMarkers })}
             singleResult={singleResult}
+            onApplyArrivalToSingleSiege={(arrivalMs) =>
+              updateState({
+                activeTab: 'single',
+                singleTargetTimeMs: Math.max(
+                  effectiveBaseTimeMs,
+                  Math.ceil(arrivalMs / 60000) * 60000
+                ),
+              })
+            }
             onApplyMarkerToSiege={({ presetId, name }) =>
               updateState({
                 activeTab: 'single',
@@ -927,6 +1171,27 @@ export function App() {
                 },
               })
             }
+          />
+        </div>
+      ) : state.activeTab === 'presets' ? (
+        <div style={{ marginTop: '16px' }}>
+          <PresetsHistoryPanel
+            currentState={state}
+            builtinPresets={BUILTIN_PRESETS}
+            userPresets={userPresets}
+            onSaveCurrentAsPreset={handleSaveCurrentAsPreset}
+            onApplyPreset={handleApplyPreset}
+            onDeletePreset={(id) =>
+              setUserPresets((prev) => prev.filter((item) => item.id !== id))
+            }
+            onCopyPresetLink={handleCopyPresetLink}
+            onImportPresetsJson={handleImportPresetsJson}
+            history={consumptionHistory}
+            onAddManualHistory={handleRecordConsumption}
+            onRemoveHistoryItem={(id) =>
+              setConsumptionHistory((prev) => prev.filter((item) => item.id !== id))
+            }
+            onClearHistory={() => setConsumptionHistory([])}
           />
         </div>
       ) : (
@@ -945,6 +1210,7 @@ export function App() {
                 }
                 result={singleResult}
                 onAddToTimeline={handleAddEvent}
+                onRecordConsumption={handleRecordConsumption}
               />
             ) : (
               <TimelinePlanner
@@ -959,6 +1225,8 @@ export function App() {
                 onMoveEvent={handleMoveEvent}
                 onRemoveEvent={handleRemoveEvent}
                 onAutoScheduleEta={handleAutoScheduleEta}
+                onSortEventsByTime={handleSortEventsByTime}
+                onRecordStepConsumption={handleRecordStepConsumption}
                 onLoadSample={handleLoadSample}
                 onClearAll={() => updateState({ events: [] })}
               />
@@ -966,6 +1234,7 @@ export function App() {
           </div>
 
           <ShareSummaryCard
+            theme={theme}
             activeTab={state.activeTab}
             allianceName={state.allianceName}
             routeName={state.routeName}

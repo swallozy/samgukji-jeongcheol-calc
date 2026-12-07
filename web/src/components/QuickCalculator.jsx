@@ -1,5 +1,5 @@
-import React from 'react';
-import { AlertTriangle, CalendarPlus, CheckCircle2, Clock, XCircle } from 'lucide-react';
+import React, { useState } from 'react';
+import { AlertTriangle, CalendarPlus, Check, CheckCircle2, Clock, History, XCircle } from 'lucide-react';
 import { formatDateTimeKST, formatDuration } from '@jeongcheol/core';
 import { SiegeTargetForm } from './SiegeTargetForm.jsx';
 import { DateTimePicker } from './DateTimePicker.jsx';
@@ -14,7 +14,9 @@ export function QuickCalculator({
   onTargetTimeChange,
   result,
   onAddToTimeline,
+  onRecordConsumption,
 }) {
+  const [recordedHint, setRecordedHint] = useState(false);
   const safeTargetTimeMs = Math.max(baseTimeMs, targetTimeMs);
 
   const isExceedCap = result.earliest.status === 'exceeds_cap';
@@ -35,14 +37,43 @@ export function QuickCalculator({
               목표 성지와 공성 예정 시각을 입력하면 예상 보유량과 공성 주둔지 건설 가능 시각을 바로 확인합니다.
             </p>
           </div>
-          <button
-            type="button"
-            className="btn btn-gold btn-sm"
-            onClick={() => onAddToTimeline({ ...target, scheduledAt: safeTargetTimeMs })}
-          >
-            <CalendarPlus size={15} />
-            타임라인 일정에 추가
-          </button>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+            {onRecordConsumption && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={result.cost.blockedByNoCityRule || result.cost.totalCost <= 0}
+                onClick={() => {
+                  onRecordConsumption({
+                    targetLabel: result.cost.presetLabel,
+                    totalCost: result.cost.totalCost,
+                    note: result.cost.isConnected
+                      ? result.cost.isEnemyZone
+                        ? '관로 연결 · 타 진영 +50%'
+                        : '관로 연결'
+                      : `관로 미연결 ${result.cost.distanceCount}칸${
+                          result.cost.isEnemyZone ? ' · 타 진영 +50%' : ''
+                        }`,
+                    deductFromStock: true,
+                    source: '단건 공성',
+                  });
+                  setRecordedHint(true);
+                  setTimeout(() => setRecordedHint(false), 1800);
+                }}
+              >
+                {recordedHint ? <Check size={14} /> : <History size={14} />}
+                {recordedHint ? '이력 기록됨!' : '집행 · 이력 남기기'}
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-gold btn-sm"
+              onClick={() => onAddToTimeline({ ...target, scheduledAt: safeTargetTimeMs })}
+            >
+              <CalendarPlus size={15} />
+              타임라인 일정에 추가
+            </button>
+          </div>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
@@ -67,22 +98,22 @@ export function QuickCalculator({
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 800, fontSize: '16px' }}>
                 {result.cost.blockedByNoCityRule ? (
                   <>
-                    <XCircle size={20} color="#ef5350" />
+                    <XCircle size={20} color="var(--accent-crimson)" />
                     <span>동맹 보유 성지 0개일 때는 9레벨 이하만 점령 가능합니다</span>
                   </>
                 ) : isExceedCap ? (
                   <>
-                    <XCircle size={20} color="#ef5350" />
+                    <XCircle size={20} color="var(--accent-crimson)" />
                     <span>필요 정철이 보유 상한({cap.toLocaleString()})을 초과했습니다</span>
                   </>
                 ) : result.canAffordAtTarget ? (
                   <>
-                    <CheckCircle2 size={20} color="#34d399" />
+                    <CheckCircle2 size={20} color="var(--accent-emerald)" />
                     <span>목표 시각에 공성 주둔지 건설 가능합니다</span>
                   </>
                 ) : (
                   <>
-                    <AlertTriangle size={20} color="#fbbf24" />
+                    <AlertTriangle size={20} color="var(--accent-amber)" />
                     <span className="num">
                       목표 시각 기준 {result.deficit.toLocaleString()} 정철이 부족합니다
                     </span>

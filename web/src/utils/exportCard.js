@@ -1,32 +1,63 @@
-import { formatDateTimeKST, formatDuration, SEASON_META } from '@jeongcheol/core';
+import { formatDateTimeKST, formatDuration, formatRoadDuration, SEASON_META } from '@jeongcheol/core';
 
-const UI_CARD_PALETTE = {
-  bg: '#09090b',
-  cardBg: '#141417',
-  headerBg: '#1b1b20',
-  rowAltBg: 'rgba(255, 255, 255, 0.025)',
-  border: 'rgba(255, 255, 255, 0.16)',
-  innerDivider: 'rgba(255, 255, 255, 0.09)',
-  badgeBg: 'rgba(240, 179, 66, 0.14)',
-  badgeBorder: 'rgba(240, 179, 66, 0.42)',
-  badgeText: '#fbd784',
-  indexBg: '#f0b342',
-  indexText: '#09090b',
-  title: '#fafafa',
-  text: '#fafafa',
-  muted: '#9898a2',
-  cost: '#fde08d',
-  okBg: 'rgba(52, 211, 153, 0.14)',
-  okText: '#34d399',
-  warnBg: 'rgba(251, 191, 36, 0.14)',
-  warnText: '#fbbf24',
-  dangerBg: 'rgba(239, 68, 68, 0.15)',
-  dangerText: '#f87171',
-  enemyBg: 'rgba(56, 189, 248, 0.14)',
-  enemyText: '#7dd3fc',
-  mutedPillBg: 'rgba(255, 255, 255, 0.07)',
-  mutedPillText: '#d4d4d8',
-  accentLine: '#f0b342',
+const CARD_PALETTES = {
+  dark: {
+    bg: '#09090b',
+    cardBg: '#141417',
+    headerBg: '#1b1b20',
+    rowAltBg: 'rgba(255, 255, 255, 0.025)',
+    border: 'rgba(255, 255, 255, 0.16)',
+    innerDivider: 'rgba(255, 255, 255, 0.09)',
+    badgeBg: 'rgba(240, 179, 66, 0.14)',
+    badgeBorder: 'rgba(240, 179, 66, 0.42)',
+    badgeText: '#fbd784',
+    indexBg: '#f0b342',
+    indexText: '#09090b',
+    title: '#fafafa',
+    text: '#fafafa',
+    muted: '#9898a2',
+    cost: '#fde08d',
+    okBg: 'rgba(52, 211, 153, 0.14)',
+    okText: '#34d399',
+    warnBg: 'rgba(251, 191, 36, 0.14)',
+    warnText: '#fbbf24',
+    dangerBg: 'rgba(239, 68, 68, 0.15)',
+    dangerText: '#f87171',
+    enemyBg: 'rgba(56, 189, 248, 0.14)',
+    enemyText: '#7dd3fc',
+    mutedPillBg: 'rgba(255, 255, 255, 0.07)',
+    mutedPillText: '#d4d4d8',
+    accentLine: '#f0b342',
+  },
+  light: {
+    bg: '#eef1f6',
+    cardBg: '#ffffff',
+    headerBg: '#f8fafc',
+    rowAltBg: 'rgba(15, 23, 42, 0.025)',
+    border: '#cbd5e1',
+    innerDivider: '#e2e8f0',
+    badgeBg: 'rgba(217, 119, 6, 0.12)',
+    badgeBorder: 'rgba(217, 119, 6, 0.35)',
+    badgeText: '#b45309',
+    indexBg: '#d97706',
+    indexText: '#ffffff',
+    title: '#0f172a',
+    text: '#0f172a',
+    muted: '#64748b',
+    cost: '#b45309',
+    okBg: '#dcfce7',
+    okText: '#15803d',
+    warnBg: '#fef3c7',
+    warnText: '#b45309',
+    dangerBg: '#fee2e2',
+    dangerText: '#b91c1c',
+    enemyBg: '#e0f2fe',
+    enemyText: '#0369a1',
+    mutedPillBg: '#f1f5f9',
+    mutedPillText: '#475569',
+    accentLine: '#d97706',
+    headerMuted: '#64748b',
+  },
 };
 
 const CANVAS_FONT = '"Pretendard Variable", Pretendard, "Noto Sans KR", "Malgun Gothic", sans-serif';
@@ -95,6 +126,7 @@ function getPenaltyTag(cost) {
  * 1320px(2x Retina) 모던 전술형 공성 정철 결과 카드를 Canvas에 그려 DataURL과 Blob을 반환합니다.
  */
 export async function renderSiegeCardPng({
+  theme = 'dark',
   title = '공성 정철 계획',
   subtitle = SEASON_META.name,
   baseTimeLabel = '',
@@ -109,7 +141,7 @@ export async function renderSiegeCardPng({
   hasShortage = false,
   footerStatusOverride = null,
 }) {
-  const palette = UI_CARD_PALETTE;
+  const palette = CARD_PALETTES[theme] ?? CARD_PALETTES.dark;
   const scale = 2;
   const width = 660;
   const outerPad = 14;
@@ -499,4 +531,186 @@ export function buildCardPayload({
       simulation.summary.hasCapExceed ||
       simulation.summary.hasNoCityRuleBlock,
   };
+}
+
+/**
+ * 길작 브리핑용 2x Retina PNG 카드를 생성합니다.
+ */
+export async function renderRoadCardPng({
+  theme = 'dark',
+  allianceName = '우리 동맹',
+  route,
+}) {
+  const palette = CARD_PALETTES[theme] ?? CARD_PALETTES.dark;
+  const scale = 2;
+  const width = 660;
+  const outerPad = 14;
+  const cardX = outerPad;
+  const cardW = width - outerPad * 2;
+  const segments = route.segments || [];
+  const segRows = segments.length > 1 ? Math.min(4, segments.length) : 0;
+  const headerHeight = 108;
+  const summaryHeight = 96;
+  const segBandHeight = segRows > 0 ? 34 + segRows * 24 : 0;
+  const footerHeight = 76;
+  const cardH = headerHeight + summaryHeight + segBandHeight + footerHeight;
+  const height = cardH + outerPad * 2;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width * scale;
+  canvas.height = height * scale;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(scale, scale);
+
+  const font = CANVAS_FONT;
+  ctx.fillStyle = palette.bg;
+  ctx.fillRect(0, 0, width, height);
+
+  ctx.save();
+  drawRoundRect(ctx, cardX, outerPad, cardW, cardH, 14);
+  ctx.fillStyle = palette.cardBg;
+  ctx.fill();
+  ctx.clip();
+
+  // Header
+  ctx.fillStyle = palette.headerBg;
+  ctx.fillRect(cardX, outerPad, cardW, headerHeight);
+  ctx.fillStyle = palette.accentLine;
+  ctx.fillRect(cardX, outerPad, cardW, 4);
+
+  drawPill(ctx, cardX + 24, outerPad + 20, SEASON_META.name, palette.badgeBg, palette.badgeText, palette.badgeBorder);
+  ctx.font = `600 11.5px ${font}`;
+  ctx.fillStyle = palette.headerMuted ?? palette.muted;
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(`출발 ${formatDateTimeKST(route.baseTimeMs)}`, cardX + cardW - 24, outerPad + 30);
+
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = palette.title;
+  ctx.font = `800 21px ${font}`;
+  ctx.fillText(
+    truncateText(
+      ctx,
+      `${allianceName || '우리 동맹'} · 길작 (${route.startRegion.name} → ${route.endRegion.name})`,
+      cardW - 48
+    ),
+    cardX + 24,
+    outerPad + 82
+  );
+
+  // Main KPI summary strip
+  const sumY = outerPad + headerHeight;
+  ctx.fillStyle = palette.rowAltBg;
+  ctx.fillRect(cardX, sumY, cardW, summaryHeight);
+  ctx.strokeStyle = palette.innerDivider;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(cardX, sumY + summaryHeight);
+  ctx.lineTo(cardX + cardW, sumY + summaryHeight);
+  ctx.stroke();
+
+  const cols = [
+    {
+      label: '남은 길작 타일',
+      val: `${route.remainingTiles.toLocaleString()} 타일`,
+      sub: `총 ${route.rawTotalTiles.toLocaleString()}칸${route.completedTiles > 0 ? ` (차감 ${route.completedTiles})` : ''}`,
+      color: palette.cost,
+    },
+    {
+      label: '예상 소요 시간',
+      val: formatRoadDuration(route.totalDurationMs),
+      sub: route.crossesNightWindow
+        ? `주간 ${Math.round(route.normalTiles)} · 야간 ${Math.round(route.nightTiles)}칸`
+        : `주간 ${route.secondsPerTile}초/칸 기준`,
+      color: palette.okText,
+    },
+    {
+      label: '도착 예상 시각',
+      val: formatDateTimeKST(route.estimatedFinishMs),
+      sub: route.crossesNightWindow ? '02~09시 야간 3배 포함' : '주간 구간 완료',
+      color: palette.text,
+    },
+  ];
+
+  const colW = (cardW - 48) / 3;
+  cols.forEach((col, i) => {
+    const cx = cardX + 24 + i * colW;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = palette.muted;
+    ctx.font = `600 11.5px ${font}`;
+    ctx.fillText(col.label, cx, sumY + 26);
+
+    ctx.fillStyle = col.color;
+    ctx.font = `800 17px ${font}`;
+    ctx.fillText(truncateText(ctx, col.val, colW - 10), cx, sumY + 52);
+
+    ctx.fillStyle = palette.muted;
+    ctx.font = `500 11.5px ${font}`;
+    ctx.fillText(truncateText(ctx, col.sub, colW - 10), cx, sumY + 74);
+  });
+
+  // Segment breakdown (if waypoints exist)
+  let curY = sumY + summaryHeight;
+  if (segRows > 0) {
+    ctx.fillStyle = palette.muted;
+    ctx.font = `700 11.5px ${font}`;
+    ctx.fillText('구간별 이동 경로', cardX + 24, curY + 22);
+    segments.slice(0, segRows).forEach((seg, idx) => {
+      const sy = curY + 42 + idx * 24;
+      ctx.fillStyle = palette.text;
+      ctx.font = `600 12.5px ${font}`;
+      ctx.textAlign = 'left';
+      ctx.fillText(
+        `${idx + 1}구간: (${seg.from.x}, ${seg.from.y}) → (${seg.to.x}, ${seg.to.y})`,
+        cardX + 24,
+        sy
+      );
+      ctx.textAlign = 'right';
+      ctx.fillStyle = palette.cost;
+      ctx.fillText(`${seg.tiles.toLocaleString()}타일`, cardX + cardW - 24, sy);
+    });
+    curY += segBandHeight;
+  }
+
+  // Footer
+  ctx.fillStyle = palette.rowAltBg;
+  ctx.fillRect(cardX, curY, cardW, footerHeight);
+  ctx.strokeStyle = palette.innerDivider;
+  ctx.beginPath();
+  ctx.moveTo(cardX, curY);
+  ctx.lineTo(cardX + cardW, curY);
+  ctx.stroke();
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = palette.text;
+  ctx.font = `700 13px ${font}`;
+  ctx.fillText(
+    truncateText(ctx, `좌표: ${route.points.map((p) => `(${p.x},${p.y})`).join(' → ')}`, cardW - 48),
+    cardX + 24,
+    curY + 28
+  );
+
+  ctx.fillStyle = route.hasTargetComparison
+    ? route.canFinishBeforeTarget
+      ? palette.okText
+      : palette.warnText
+    : palette.muted;
+  ctx.font = `600 12px ${font}`;
+  const footerNote = route.hasTargetComparison
+    ? route.canFinishBeforeTarget
+      ? `✅ 공성 예정(${formatDateTimeKST(route.targetReadyTimeMs)})보다 ${formatRoadDuration(route.marginMs)} 여유`
+      : `⚠️ 공성 예정(${formatDateTimeKST(route.targetReadyTimeMs)})보다 ${formatRoadDuration(Math.abs(route.marginMs))} 늦음`
+    : '02:00~09:00 KST 야간 점령 ×3배 자동 반영';
+  ctx.fillText(footerNote, cardX + 24, curY + 52);
+
+  ctx.restore();
+  drawRoundRect(ctx, cardX, outerPad, cardW, cardH, 14);
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = palette.border;
+  ctx.stroke();
+
+  const dataUrl = canvas.toDataURL('image/png');
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+  return { dataUrl, blob };
 }

@@ -69,7 +69,7 @@ export function ReferenceModal({ open, onClose, rules, onUpdateRules, onResetRul
         <div className="card-header">
           <div>
             <h2 className="card-title">
-              <BookOpen size={18} color="#e5a93c" />
+              <BookOpen size={18} color="var(--icon-gold)" />
               한국 서버 W2 · 남군의 봉화 기준표 및 수치 편집
             </h2>
             <p className="card-subtitle">
@@ -97,7 +97,7 @@ export function ReferenceModal({ open, onClose, rules, onUpdateRules, onResetRul
               lineHeight: 1.65,
             }}
           >
-            <strong style={{ color: '#f5c66b', display: 'block', marginBottom: '4px' }}>
+            <strong style={{ color: 'var(--accent-gold-text)', display: 'block', marginBottom: '4px' }}>
               인게임 공식 [성지 연결 규칙 · 공성 주둔지 소모 기준]
             </strong>
             <div>

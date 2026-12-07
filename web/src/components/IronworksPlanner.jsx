@@ -55,7 +55,7 @@ export function IronworksPlanner({
           style={{ cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: '3px', flex: '1 1 280px' }}
         >
           <h2 className="card-title">
-            <Hammer size={18} color="#e5a93c" />
+            <Hammer size={18} color="var(--icon-gold)" />
             제철소 · 추가 생산 계획
             {boosts.length > 0 ? (
               <span className="badge badge-emerald num">
