@@ -1,4 +1,5 @@
 import {
+  ALLIANCE_ACTION_COSTS,
   ENEMY_ZONE_MULTIPLIER,
   IRONWORKS_LEVELS,
   LEVEL_BRACKET_PENALTIES,
@@ -92,11 +93,22 @@ export function calculateSiegeCost(target = {}, rules = {}) {
   const fallbackPreset =
     presets[0] ?? SIEGE_TARGET_PRESETS[0] ?? { id: 'city-4', label: '4렙 공성지', level: 4, baseCost: 500 };
 
+  const allianceAction = ALLIANCE_ACTION_COSTS.find((item) => item.id === target.presetId) ?? null;
+  const isAllianceAction = Boolean(allianceAction);
+
   const preset =
     target.presetId === 'custom'
       ? { id: 'custom', label: '직접 입력', level: null, baseCost: 0 }
       : target.presetId === ''
       ? { id: '', label: '목표 미선택', level: null, baseCost: 0 }
+      : allianceAction
+      ? {
+          id: allianceAction.id,
+          label: allianceAction.label,
+          level: null,
+          baseCost: allianceAction.cost,
+          durationHours: allianceAction.durationHours ?? null,
+        }
       : presets.find((item) => item.id === target.presetId) ?? fallbackPreset;
 
   const useCustomBase =
@@ -125,8 +137,10 @@ export function calculateSiegeCost(target = {}, rules = {}) {
     Number.isFinite(Number(effectiveLevel)) &&
     Number(effectiveLevel) > SEASON_META.noCityMaxLevel;
 
-  const isConnected = target.isConnected !== false;
-  const bracketInfo = findBracketPenalty(effectiveLevel, brackets);
+  const isConnected = isAllianceAction ? true : target.isConnected !== false;
+  const bracketInfo = isAllianceAction
+    ? { unitCost: 0, bracketLabel: null }
+    : findBracketPenalty(effectiveLevel, brackets);
 
   const hasCustomUnitOverride =
     target.customUnitPenalty !== undefined &&
@@ -151,7 +165,7 @@ export function calculateSiegeCost(target = {}, rules = {}) {
   const penaltyCost =
     isConnected || penaltyExemptReason !== null ? 0 : distanceCount * unitPenalty;
 
-  const isEnemyZone = target.isEnemyZone === true;
+  const isEnemyZone = isAllianceAction ? false : target.isEnemyZone === true;
   const subtotalBeforeEnemy = baseCost + penaltyCost;
   const enemySurcharge = isEnemyZone
     ? Math.round(subtotalBeforeEnemy * (ENEMY_ZONE_MULTIPLIER - 1))
@@ -160,7 +174,9 @@ export function calculateSiegeCost(target = {}, rules = {}) {
 
   return {
     presetLabel: target.name?.trim() || preset.label,
-    level: effectiveLevel ?? null,
+    isAllianceAction,
+    durationHours: allianceAction?.durationHours ?? null,
+    level: isAllianceAction ? null : (effectiveLevel ?? null),
     bracketLabel: bracketInfo.bracketLabel,
     baseCost,
     penaltyCost,

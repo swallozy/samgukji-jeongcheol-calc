@@ -1,6 +1,6 @@
 import React from 'react';
 import { BookOpen, Plus, RotateCcw, Trash2, X } from 'lucide-react';
-import { IRONWORKS_LEVELS } from '@jeongcheol/core';
+import { ALLIANCE_ACTION_COSTS, IRONWORKS_LEVELS } from '@jeongcheol/core';
 
 export function ReferenceModal({ open, onClose, rules, onUpdateRules, onResetRules }) {
   if (!open) return null;
@@ -260,7 +260,9 @@ export function ReferenceModal({ open, onClose, rules, onUpdateRules, onResetRul
           </div>
 
           <div>
-            <h3 style={{ margin: '0 0 6px', fontSize: '14px' }}>3. 제철소(9렙 이상 성지) 및 기타 규칙</h3>
+            <h3 style={{ margin: '0 0 6px', fontSize: '14px' }}>
+              3. 제철소(9렙 이상 성지) · 동맹 시설 · 비책 및 기타 규칙
+            </h3>
             <table className="ref-table num">
               <thead>
                 <tr>
@@ -270,6 +272,18 @@ export function ReferenceModal({ open, onClose, rules, onUpdateRules, onResetRul
                 </tr>
               </thead>
               <tbody>
+                {ALLIANCE_ACTION_COSTS.map((action) => (
+                  <tr key={action.id}>
+                    <td>{action.label}</td>
+                    <td>
+                      <strong>-{action.cost.toLocaleString()}</strong>
+                      {action.durationHours ? ` (${action.durationHours}시간 지속)` : ''}
+                    </td>
+                    <td>
+                      <span className="badge badge-emerald">{action.note}</span>
+                    </td>
+                  </tr>
+                ))}
                 {IRONWORKS_LEVELS.map((lvl) => (
                   <tr key={lvl.level}>
                     <td>제철소 {lvl.level}렙</td>

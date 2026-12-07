@@ -12,7 +12,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { formatDateTimeKST } from '@jeongcheol/core';
+import { ALLIANCE_ACTION_COSTS, formatDateTimeKST } from '@jeongcheol/core';
 
 export function PresetsHistoryPanel({
   currentState,
@@ -290,6 +290,23 @@ export function PresetsHistoryPanel({
         </div>
 
         <form onSubmit={handleAddManual} className="road-endpoint-box" style={{ marginBottom: '14px' }}>
+          <div className="chip-row" style={{ marginBottom: '10px' }}>
+            {ALLIANCE_ACTION_COSTS.map((action) => (
+              <button
+                key={action.id}
+                type="button"
+                className="chip"
+                onClick={() => {
+                  setManualLabel(action.shortLabel);
+                  setManualCost(String(action.cost));
+                  setManualNote(action.durationHours ? `${action.durationHours}시간 지속` : '');
+                }}
+              >
+                {action.shortLabel} (-{action.cost.toLocaleString()}
+                {action.durationHours ? ` · ${action.durationHours}시간` : ''})
+              </button>
+            ))}
+          </div>
           <div className="form-grid-3">
             <div className="field">
               <label>소모 대상 (성지·주둔지 등)</label>

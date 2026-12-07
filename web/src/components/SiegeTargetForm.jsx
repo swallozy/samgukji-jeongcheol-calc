@@ -1,5 +1,5 @@
 import React from 'react';
-import { calculateSiegeCost, findBracketPenalty } from '@jeongcheol/core';
+import { ALLIANCE_ACTION_COSTS, calculateSiegeCost, findBracketPenalty } from '@jeongcheol/core';
 
 /**
  * 단건 계산기와 타임라인 편집기에서 공용으로 사용하는 목표/관로/타진영 설정 폼
@@ -12,8 +12,12 @@ export function SiegeTargetForm({ value, onChange, rules, isFirstNoCityStep = tr
 
   const cost = calculateSiegeCost(value, effectiveRules);
   const selectedPreset = presets.find((p) => p.id === value.presetId) ?? null;
+  const selectedAllianceAction =
+    ALLIANCE_ACTION_COSTS.find((item) => item.id === value.presetId) ?? null;
   const hasSelection = Boolean(
-    selectedPreset || (value.customBaseCost !== '' && value.customBaseCost != null)
+    selectedPreset ||
+      selectedAllianceAction ||
+      (value.customBaseCost !== '' && value.customBaseCost != null)
   );
   const bracketInfo = findBracketPenalty(cost.level, rules.brackets);
 
@@ -23,10 +27,10 @@ export function SiegeTargetForm({ value, onChange, rules, isFirstNoCityStep = tr
     <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
       <div className="form-grid-2">
         <div className="field">
-          <label>목표 성지 · 관문 등급</label>
+          <label>목표 성지 · 관문 · 동맹 소모</label>
           <select
             className="select"
-            value={selectedPreset?.id || ''}
+            value={selectedPreset?.id || selectedAllianceAction?.id || ''}
             onChange={(e) => {
               patch({
                 presetId: e.target.value,
@@ -34,12 +38,21 @@ export function SiegeTargetForm({ value, onChange, rules, isFirstNoCityStep = tr
               });
             }}
           >
-            <option value="">-- 목표 성지 · 관문 선택 --</option>
-            {presets.map((preset) => (
-              <option key={preset.id} value={preset.id}>
-                {`${preset.label} (기본 ${preset.baseCost.toLocaleString()})`}
-              </option>
-            ))}
+            <option value="">-- 목표 성지 · 관문 · 동맹 선택 --</option>
+            <optgroup label="성지 · 관문">
+              {presets.map((preset) => (
+                <option key={preset.id} value={preset.id}>
+                  {`${preset.label} (기본 ${preset.baseCost.toLocaleString()})`}
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="동맹 시설 · 비책 (단독 소모)">
+              {ALLIANCE_ACTION_COSTS.map((action) => (
+                <option key={action.id} value={action.id}>
+                  {`${action.label} (${action.cost.toLocaleString()})`}
+                </option>
+              ))}
+            </optgroup>
           </select>
         </div>
 
@@ -48,7 +61,7 @@ export function SiegeTargetForm({ value, onChange, rules, isFirstNoCityStep = tr
           <input
             type="text"
             className="input"
-            placeholder={selectedPreset?.label || '예: 남군 11렙 관문'}
+            placeholder={selectedPreset?.label || selectedAllianceAction?.label || '예: 남군 11렙 관문'}
             value={value.name || ''}
             onChange={(e) => patch({ name: e.target.value })}
           />
@@ -65,7 +78,7 @@ export function SiegeTargetForm({ value, onChange, rules, isFirstNoCityStep = tr
             type="number"
             min="0"
             className="input num"
-            placeholder={String(selectedPreset?.baseCost ?? 0)}
+            placeholder={String(selectedPreset?.baseCost ?? selectedAllianceAction?.cost ?? 0)}
             value={value.customBaseCost ?? ''}
             onChange={(e) =>
               patch({
@@ -77,7 +90,7 @@ export function SiegeTargetForm({ value, onChange, rules, isFirstNoCityStep = tr
         </div>
 
         <div className="field">
-          <label>기타 추가 소모 (동맹 주둔지/대영 등)</label>
+          <label>기타 추가 소모 (동둔지·난공·선교 등)</label>
           <input
             type="number"
             min="0"
@@ -90,55 +103,96 @@ export function SiegeTargetForm({ value, onChange, rules, isFirstNoCityStep = tr
               })
             }
           />
-        </div>
-      </div>
-
-      <div className="form-grid-2">
-        <div className="field">
-          <label>관로 연결 여부 (인접 여부)</label>
-          <div className="toggle-group">
-            <button
-              type="button"
-              className={`toggle-option ${value.isConnected !== false ? 'active' : ''}`}
-              onClick={() => patch({ isConnected: true })}
-            >
-              관로 인접 연결 (+0)
-            </button>
-            <button
-              type="button"
-              className={`toggle-option ${value.isConnected === false ? 'active-danger' : ''}`}
-              onClick={() =>
-                patch({
-                  isConnected: false,
-                  distanceCount: value.distanceCount || 1,
-                })
-              }
-            >
-              관로 미연결 (거리 비례)
-            </button>
-          </div>
-        </div>
-
-        <div className="field">
-          <label>타 진영 시작지역 공격</label>
-          <div className="toggle-group">
-            <button
-              type="button"
-              className={`toggle-option ${value.isEnemyZone !== true ? 'active' : ''}`}
-              onClick={() => patch({ isEnemyZone: false })}
-            >
-              일반 지역 (×1.0)
-            </button>
-            <button
-              type="button"
-              className={`toggle-option ${value.isEnemyZone === true ? 'active-danger' : ''}`}
-              onClick={() => patch({ isEnemyZone: true })}
-            >
-              타 진영 시작지역 (+50%)
-            </button>
+          <div className="chip-row">
+            {ALLIANCE_ACTION_COSTS.map((action) => (
+              <button
+                key={action.id}
+                type="button"
+                className="chip"
+                onClick={() =>
+                  patch({
+                    extraCost: (Number(value.extraCost) || 0) + action.cost,
+                  })
+                }
+              >
+                +{action.shortLabel} ({action.cost.toLocaleString()}
+                {action.durationHours ? `·${action.durationHours}h` : ''})
+              </button>
+            ))}
+            {Number(value.extraCost) > 0 && (
+              <button
+                type="button"
+                className="chip"
+                onClick={() => patch({ extraCost: 0 })}
+              >
+                초기화
+              </button>
+            )}
           </div>
         </div>
       </div>
+
+      {selectedAllianceAction ? (
+        <div
+          style={{
+            padding: '10px 12px',
+            borderRadius: 'var(--radius-sm)',
+            background: 'var(--bg-input)',
+            border: '1px solid var(--border-subtle)',
+            fontSize: '12.5px',
+            color: 'var(--accent-sky)',
+          }}
+        >
+          ℹ️ <strong>{selectedAllianceAction.label}</strong> · {selectedAllianceAction.note} (관로·타 진영 할증 미적용)
+        </div>
+      ) : (
+        <div className="form-grid-2">
+          <div className="field">
+            <label>관로 연결 여부 (인접 여부)</label>
+            <div className="toggle-group">
+              <button
+                type="button"
+                className={`toggle-option ${value.isConnected !== false ? 'active' : ''}`}
+                onClick={() => patch({ isConnected: true })}
+              >
+                관로 인접 연결 (+0)
+              </button>
+              <button
+                type="button"
+                className={`toggle-option ${value.isConnected === false ? 'active-danger' : ''}`}
+                onClick={() =>
+                  patch({
+                    isConnected: false,
+                    distanceCount: value.distanceCount || 1,
+                  })
+                }
+              >
+                관로 미연결 (거리 비례)
+              </button>
+            </div>
+          </div>
+
+          <div className="field">
+            <label>타 진영 시작지역 공격</label>
+            <div className="toggle-group">
+              <button
+                type="button"
+                className={`toggle-option ${value.isEnemyZone !== true ? 'active' : ''}`}
+                onClick={() => patch({ isEnemyZone: false })}
+              >
+                일반 지역 (×1.0)
+              </button>
+              <button
+                type="button"
+                className={`toggle-option ${value.isEnemyZone === true ? 'active-danger' : ''}`}
+                onClick={() => patch({ isEnemyZone: true })}
+              >
+                타 진영 시작지역 (+50%)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {cost.blockedByNoCityRule && (
         <div className="alert-line danger">
@@ -148,7 +202,7 @@ export function SiegeTargetForm({ value, onChange, rules, isFirstNoCityStep = tr
         </div>
       )}
 
-      {value.isConnected === false && (
+      {!selectedAllianceAction && value.isConnected === false && (
         <div
           style={{
             padding: '12px',

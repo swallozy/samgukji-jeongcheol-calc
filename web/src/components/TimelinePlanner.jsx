@@ -217,7 +217,14 @@ export function TimelinePlanner({
                         <span className="step-index num">{index + 1}</span>
                         <strong style={{ fontSize: '15.5px' }}>{step.cost.presetLabel}</strong>
 
-                        {step.cost.penaltyExemptReason === 'no_city' ? (
+                        {step.cost.isAllianceAction ? (
+                          <>
+                            <span className="badge badge-muted">동맹 소모</span>
+                            {step.cost.durationHours && (
+                              <span className="badge badge-sky num">{step.cost.durationHours}시간 지속</span>
+                            )}
+                          </>
+                        ) : step.cost.penaltyExemptReason === 'no_city' ? (
                           <span className="badge badge-muted">성지 미보유 기본</span>
                         ) : step.cost.penaltyExemptReason === 'pre_phase' ? (
                           <span className="badge badge-muted">연결 규칙 미적용</span>

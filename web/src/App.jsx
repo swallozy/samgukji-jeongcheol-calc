@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import {
   alignToTickGrid,
+  ALLIANCE_ACTION_COSTS,
   buildRateSchedule,
   calculateSingleSiege,
   calculateStockAtTime,
@@ -117,6 +118,7 @@ function sanitizeTargetPreset(target, presets, fallbackId) {
   if (!target || typeof target !== 'object') return target;
   if (target.presetId === '') return target;
   if (presets.some((p) => p.id === target.presetId)) return target;
+  if (ALLIANCE_ACTION_COSTS.some((a) => a.id === target.presetId)) return target;
 
   const matchedByLevel =
     target.customLevel !== undefined && target.customLevel !== null && target.customLevel !== ''

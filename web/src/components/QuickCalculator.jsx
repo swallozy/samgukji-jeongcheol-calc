@@ -52,7 +52,11 @@ export function QuickCalculator({
                   onRecordConsumption({
                     targetLabel: result.cost.presetLabel,
                     totalCost: result.cost.totalCost,
-                    note: result.cost.isConnected
+                    note: result.cost.isAllianceAction
+                      ? result.cost.durationHours
+                        ? `${result.cost.durationHours}시간 지속`
+                        : '동맹 시설 · 비책'
+                      : result.cost.isConnected
                       ? result.cost.isEnemyZone
                         ? '관로 연결 · 타 진영 +50%'
                         : '관로 연결'

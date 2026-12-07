@@ -77,3 +77,36 @@ export const IRONWORKS_LEVELS = [
     note: '9렙 성지 이상 건설 가능 · 확인됨',
   },
 ];
+
+/**
+ * 동맹 시설 · 비책 정철 소모량 (한섭 W2 확인분)
+ */
+export const ALLIANCE_ACTION_COSTS = [
+  {
+    id: 'action-garrison',
+    shortLabel: '동둔지',
+    label: '동맹 주둔지 (동둔지)',
+    cost: 500,
+    durationHours: null,
+    verified: true,
+    note: '정철 500 소모 · 확인됨',
+  },
+  {
+    id: 'action-invincible',
+    shortLabel: '난공',
+    label: '난공 (6시간 지속)',
+    cost: 200,
+    durationHours: 6,
+    verified: true,
+    note: '정철 200 소모 · 6시간 지속 · 확인됨',
+  },
+  {
+    id: 'action-preach',
+    shortLabel: '선교',
+    label: '선교',
+    cost: 50,
+    durationHours: null,
+    verified: true,
+    note: '정철 50 소모 · 확인됨',
+  },
+];

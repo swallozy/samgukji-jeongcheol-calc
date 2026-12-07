@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  ALLIANCE_ACTION_COSTS,
   IRONWORKS_LEVELS,
   SEASON_META,
   SIEGE_TARGET_PRESETS,
@@ -648,4 +649,33 @@ test('W2 diamond map coordinate projection and road-tile route ETA match verifie
   assert.ok(autoDetour.autoDetourWaypoints.length > 0);
   assert.ok(autoDetour.rawTotalTiles >= autoDetour.directTiles);
   assert.ok(autoDetour.points.length >= 3);
+});
+
+test('ALLIANCE_ACTION_COSTS and standalone alliance action calculation match W2 confirmed values', () => {
+  const garrison = ALLIANCE_ACTION_COSTS.find((a) => a.id === 'action-garrison');
+  const invincible = ALLIANCE_ACTION_COSTS.find((a) => a.id === 'action-invincible');
+  const preach = ALLIANCE_ACTION_COSTS.find((a) => a.id === 'action-preach');
+
+  assert.equal(garrison?.cost, 500);
+  assert.equal(invincible?.cost, 200);
+  assert.equal(invincible?.durationHours, 6);
+  assert.equal(preach?.cost, 50);
+
+  const invincibleCost = calculateSiegeCost(
+    { presetId: 'action-invincible', isConnected: false, distanceCount: 3, isEnemyZone: true },
+    { allianceHasNoCities: true }
+  );
+  assert.equal(invincibleCost.isAllianceAction, true);
+  assert.equal(invincibleCost.durationHours, 6);
+  assert.equal(invincibleCost.penaltyCost, 0);
+  assert.equal(invincibleCost.enemySurcharge, 0);
+  assert.equal(invincibleCost.blockedByNoCityRule, false);
+  assert.equal(invincibleCost.totalCost, 200);
+
+  const cityWithGarrison = calculateSiegeCost({
+    presetId: 'city-11',
+    isConnected: true,
+    extraCost: garrison.cost + preach.cost,
+  });
+  assert.equal(cityWithGarrison.totalCost, 2050);
 });
