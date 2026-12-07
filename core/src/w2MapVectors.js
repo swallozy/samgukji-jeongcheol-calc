@@ -545,10 +545,10 @@ export const W2_VERIFIED_MARKERS = [
     level: 10,
     presetId: 'city-10',
     region: '무릉',
-    x: 158,
-    y: 95,
+    x: 145,
+    y: 94,
     verified: true,
-    note: '무릉 남부 10렙 군부 · 스샷 좌표 보정',
+    note: '무릉-무릉군 남쪽-천릉성(145,94) Lv.10 성지 · 인게임 실측 반영',
   },
   {
     id: 'mk-wuling-xinxing',
