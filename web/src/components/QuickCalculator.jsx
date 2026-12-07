@@ -39,7 +39,7 @@ export function QuickCalculator({
           <div>
             <h2 className="card-title">단건 정철 소모 계산기</h2>
             <p className="card-subtitle">
-              동맹 주둔지 건설, 성지 난공, 선교 설치 및 성지·관문 공성 주둔지의 필요 정철과 가능 시각을 바로 계산합니다.
+              동맹 주둔지 건설, 성지 보강(난공), 선교 설치 및 성지·관문 공성 주둔지의 필요 정철과 가능 시각을 바로 계산합니다.
             </p>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
@@ -54,7 +54,7 @@ export function QuickCalculator({
                     totalCost: result.cost.totalCost,
                     note: result.cost.isAllianceAction
                       ? result.cost.durationHours
-                        ? `${result.cost.durationHours}시간 지속`
+                        ? `준비 ${result.cost.prepareHours ?? 0}h · ${result.cost.durationHours}h 지속 · 쿨 ${result.cost.cooldownHours ?? 0}h`
                         : '동맹 시설 · 비책'
                       : result.cost.isConnected
                       ? result.cost.isEnemyZone
@@ -107,7 +107,7 @@ export function QuickCalculator({
             <div className="result-banner">
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: '15px', color: 'var(--text-secondary)' }}>
                 <Clock size={18} color="var(--icon-gold)" />
-                <span>소모 항목(동둔지·난공·선교 또는 성지·관문)을 선택하면 필요 정철과 가능 시각이 계산됩니다.</span>
+                <span>소모 항목(동둔지·성지 보강(난공)·선교 또는 성지·관문)을 선택하면 필요 정철과 가능 시각이 계산됩니다.</span>
               </div>
             </div>
           ) : (
@@ -191,6 +191,29 @@ export function QuickCalculator({
                 </div>
               </div>
             </div>
+
+            {result.cost.isAllianceAction && result.cost.durationHours && (
+              <div className="alert-line info num">
+                <span>
+                  🛡️ <strong>{result.cost.presetLabel}</strong> 운용 일정: 발동 준비{' '}
+                  {result.cost.prepareHours ?? 0}시간(
+                  <strong>
+                    {formatDateTimeKST(
+                      result.targetTimeMs + (result.cost.prepareHours ?? 0) * 3600000
+                    )}
+                  </strong>
+                  {' '}보호 시작) → {result.cost.durationHours}시간 지속(
+                  <strong>
+                    {formatDateTimeKST(
+                      result.targetTimeMs +
+                        ((result.cost.prepareHours ?? 0) + result.cost.durationHours) * 3600000
+                    )}
+                  </strong>
+                  {' '}종료)
+                  {result.cost.cooldownHours ? ` · 쿨타임 ${result.cost.cooldownHours}시간` : ''}
+                </span>
+              </div>
+            )}
 
             {result.overflowLoss > 0 && (
               <div className="alert-line warn num">

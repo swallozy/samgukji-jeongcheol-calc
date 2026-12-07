@@ -38,8 +38,8 @@ export function SiegeTargetForm({ value, onChange, rules, isFirstNoCityStep = tr
               });
             }}
           >
-            <option value="">-- 소모 항목 선택 (동둔지 · 난공 · 선교 · 성지) --</option>
-            <optgroup label="동맹 시설 · 비책 (동둔지 · 난공 · 선교)">
+            <option value="">-- 소모 항목 선택 (동둔지 · 성지 보강(난공) · 선교 · 성지) --</option>
+            <optgroup label="동맹 시설 · 비책 (동둔지 · 성지 보강/난공 · 선교)">
               {ALLIANCE_ACTION_COSTS.map((action) => (
                 <option key={action.id} value={action.id}>
                   {`${action.label} (${action.cost.toLocaleString()})`}
@@ -61,7 +61,7 @@ export function SiegeTargetForm({ value, onChange, rules, isFirstNoCityStep = tr
           <input
             type="text"
             className="input"
-            placeholder={selectedPreset?.label || selectedAllianceAction?.label || '예: 남군 성지 난공 / 동둔지'}
+            placeholder={selectedPreset?.label || selectedAllianceAction?.label || '예: 남군 성지 보강(난공) / 동둔지'}
             value={value.name || ''}
             onChange={(e) => patch({ name: e.target.value })}
           />
@@ -90,7 +90,7 @@ export function SiegeTargetForm({ value, onChange, rules, isFirstNoCityStep = tr
         </div>
 
         <div className="field">
-          <label>동시 추가 소모 (동둔지·난공·선교 등)</label>
+          <label>동시 추가 소모 (동둔지·성지 보강·선교 등)</label>
           <input
             type="number"
             min="0"

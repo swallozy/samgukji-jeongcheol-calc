@@ -27,7 +27,9 @@ export function ShareSummaryCard({
 
   const singleConnectionTag = singleResult.cost.isAllianceAction
     ? singleResult.cost.durationHours
-      ? `동맹 시설 · 비책 (${singleResult.cost.durationHours}시간 지속)`
+      ? `동맹 시설 · 비책 (준비 ${singleResult.cost.prepareHours ?? 0}시간 · ${
+          singleResult.cost.durationHours
+        }시간 지속 · 쿨타임 ${singleResult.cost.cooldownHours ?? 0}시간)`
       : '동맹 시설 · 비책'
     : singleResult.cost.penaltyExemptReason === 'no_city'
     ? '성지 미보유 기본 소모'

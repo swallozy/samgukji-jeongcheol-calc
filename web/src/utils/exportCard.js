@@ -113,7 +113,12 @@ function drawPill(ctx, x, y, text, bgColor, textColor, borderColor = null) {
 
 function getPenaltyTag(cost) {
   if (cost.isAllianceAction) {
-    return cost.durationHours ? { text: `${cost.durationHours}시간 지속`, style: 'enemy' } : null;
+    return cost.durationHours
+      ? {
+          text: `준비${cost.prepareHours ?? 0}h·지속${cost.durationHours}h·쿨${cost.cooldownHours ?? 0}h`,
+          style: 'enemy',
+        }
+      : null;
   }
   if (cost.penaltyExemptReason === 'no_city') {
     return { text: '무성지 기본', style: 'muted' };

@@ -107,7 +107,9 @@ export function calculateSiegeCost(target = {}, rules = {}) {
           label: allianceAction.label,
           level: null,
           baseCost: allianceAction.cost,
+          prepareHours: allianceAction.prepareHours ?? null,
           durationHours: allianceAction.durationHours ?? null,
+          cooldownHours: allianceAction.cooldownHours ?? null,
         }
       : presets.find((item) => item.id === target.presetId) ?? fallbackPreset;
 
@@ -175,7 +177,9 @@ export function calculateSiegeCost(target = {}, rules = {}) {
   return {
     presetLabel: target.name?.trim() || preset.label,
     isAllianceAction,
+    prepareHours: allianceAction?.prepareHours ?? null,
     durationHours: allianceAction?.durationHours ?? null,
+    cooldownHours: allianceAction?.cooldownHours ?? null,
     level: isAllianceAction ? null : (effectiveLevel ?? null),
     bracketLabel: bracketInfo.bracketLabel,
     baseCost,
@@ -1154,9 +1158,9 @@ export function formatTimelineSummary(sim, { allianceName = '동맹', seasonName
     const tags = [];
     if (step.cost.isAllianceAction) {
       tags.push('동맹 시설 · 비책');
-      if (step.cost.durationHours) {
-        tags.push(`${step.cost.durationHours}시간 지속`);
-      }
+      if (step.cost.prepareHours) tags.push(`준비 ${step.cost.prepareHours}시간`);
+      if (step.cost.durationHours) tags.push(`${step.cost.durationHours}시간 지속`);
+      if (step.cost.cooldownHours) tags.push(`쿨타임 ${step.cost.cooldownHours}시간`);
     } else if (step.cost.penaltyExemptReason === 'no_city') {
       tags.push('성지 미보유 기본 소모');
     } else if (step.cost.penaltyExemptReason === 'pre_phase') {

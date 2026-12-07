@@ -277,7 +277,11 @@ export function ReferenceModal({ open, onClose, rules, onUpdateRules, onResetRul
                     <td>{action.label}</td>
                     <td>
                       <strong>-{action.cost.toLocaleString()}</strong>
-                      {action.durationHours ? ` (${action.durationHours}시간 지속)` : ''}
+                      {action.durationHours
+                        ? ` (준비 ${action.prepareHours ?? 0}h · ${action.durationHours}h 지속 · 쿨 ${
+                            action.cooldownHours ?? 0
+                          }h)`
+                        : ''}
                     </td>
                     <td>
                       <span className="badge badge-emerald">{action.note}</span>

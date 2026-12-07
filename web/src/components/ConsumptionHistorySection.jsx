@@ -115,7 +115,7 @@ export function ConsumptionHistorySection({
             {history.length}건{history.length > 0 ? ` · -${totalSpent.toLocaleString()}` : ''}
           </span>
           <span className="muted-note" style={{ margin: 0 }}>
-            동둔지 · 난공 · 선교 · 공성 소모 일자별 기록 및 보유 정철 차감
+            동둔지 · 성지 보강(난공) · 선교 · 공성 소모 일자별 기록 및 보유 정철 차감
           </span>
         </div>
         <span
@@ -146,22 +146,28 @@ export function ConsumptionHistorySection({
                     onClick={() => {
                       setManualLabel(action.shortLabel);
                       setManualCost(String(action.cost));
-                      setManualNote(action.durationHours ? `${action.durationHours}시간 지속` : '');
+                      setManualNote(
+                        action.durationHours
+                          ? `준비 ${action.prepareHours ?? 0}시간 · ${action.durationHours}시간 지속 · 쿨타임 ${
+                              action.cooldownHours ?? 0
+                            }시간`
+                          : ''
+                      );
                     }}
                   >
                     {action.shortLabel} (-{action.cost.toLocaleString()}
-                    {action.durationHours ? ` · ${action.durationHours}시간` : ''})
+                    {action.durationHours ? ` · ${action.durationHours}h` : ''})
                   </button>
                 ))}
               </div>
 
               <div className="form-grid-3" style={{ marginBottom: '10px' }}>
                 <div className="field">
-                  <label>소모 대상 (동둔지·난공·선교·성지 등)</label>
+                  <label>소모 대상 (동둔지·성지 보강·선교·성지 등)</label>
                   <input
                     type="text"
                     className="input"
-                    placeholder="예: 동둔지 / 남군 성지 난공 / 선교"
+                    placeholder="예: 동둔지 / 남군 성지 보강(난공) / 선교"
                     value={manualLabel}
                     onChange={(e) => setManualLabel(e.target.value)}
                   />

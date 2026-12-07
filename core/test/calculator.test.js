@@ -659,7 +659,9 @@ test('ALLIANCE_ACTION_COSTS and standalone alliance action calculation match W2 
 
   assert.equal(garrison?.cost, 500);
   assert.equal(invincible?.cost, 200);
+  assert.equal(invincible?.prepareHours, 1);
   assert.equal(invincible?.durationHours, 6);
+  assert.equal(invincible?.cooldownHours, 20);
   assert.equal(preach?.cost, 50);
 
   const invincibleCost = calculateSiegeCost(
@@ -667,7 +669,9 @@ test('ALLIANCE_ACTION_COSTS and standalone alliance action calculation match W2 
     { allianceHasNoCities: true }
   );
   assert.equal(invincibleCost.isAllianceAction, true);
+  assert.equal(invincibleCost.prepareHours, 1);
   assert.equal(invincibleCost.durationHours, 6);
+  assert.equal(invincibleCost.cooldownHours, 20);
   assert.equal(invincibleCost.penaltyCost, 0);
   assert.equal(invincibleCost.enemySurcharge, 0);
   assert.equal(invincibleCost.blockedByNoCityRule, false);

@@ -71,7 +71,7 @@ export function TimelinePlanner({
           <div>
             <h2 className="card-title">정철 소모 타임라인 시뮬레이터</h2>
             <p className="card-subtitle">
-              동맹 주둔지, 성지 난공, 선교 설치, 공성 주둔지 등 여러 정철 소모 일정을 배치해 부족이나 보유 상한 손실이 없는지 검증합니다.
+              동맹 주둔지, 성지 보강(난공), 선교 설치, 공성 주둔지 등 여러 정철 소모 일정을 배치해 부족이나 보유 상한 손실이 없는지 검증합니다.
             </p>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
@@ -230,7 +230,10 @@ export function TimelinePlanner({
                           <>
                             <span className="badge badge-muted">동맹 소모</span>
                             {step.cost.durationHours && (
-                              <span className="badge badge-sky num">{step.cost.durationHours}시간 지속</span>
+                              <span className="badge badge-sky num">
+                                준비 {step.cost.prepareHours ?? 0}h · {step.cost.durationHours}h 지속 · 쿨{' '}
+                                {step.cost.cooldownHours ?? 0}h
+                              </span>
                             )}
                           </>
                         ) : step.cost.penaltyExemptReason === 'no_city' ? (
@@ -382,6 +385,28 @@ export function TimelinePlanner({
                       <span>
                         ⚠️ 이 구간 대기 중 상한({simulation.cap.toLocaleString()}) 초과로{' '}
                         <strong>{step.overflowOnLeg.toLocaleString()} 정철</strong> 손실 발생
+                      </span>
+                    </div>
+                  )}
+
+                  {step.cost.isAllianceAction && step.cost.durationHours && (
+                    <div className="alert-line info num">
+                      <span>
+                        🛡️ 준비 {step.cost.prepareHours ?? 0}시간(
+                        <strong>
+                          {formatDateTimeKST(
+                            step.scheduledMs + (step.cost.prepareHours ?? 0) * 3600000
+                          )}
+                        </strong>
+                        {' '}시작) → {step.cost.durationHours}시간 지속(
+                        <strong>
+                          {formatDateTimeKST(
+                            step.scheduledMs +
+                              ((step.cost.prepareHours ?? 0) + step.cost.durationHours) * 3600000
+                          )}
+                        </strong>
+                        {' '}종료)
+                        {step.cost.cooldownHours ? ` · 쿨타임 ${step.cost.cooldownHours}시간` : ''}
                       </span>
                     </div>
                   )}

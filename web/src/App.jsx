@@ -810,7 +810,9 @@ export function App() {
       totalCost: step.cost.totalCost,
       note: step.cost.isAllianceAction
         ? step.cost.durationHours
-          ? `${step.cost.durationHours}시간 지속`
+          ? `준비 ${step.cost.prepareHours ?? 0}h · ${step.cost.durationHours}h 지속 · 쿨 ${
+              step.cost.cooldownHours ?? 0
+            }h`
           : '동맹 시설 · 비책'
         : step.cost.isConnected
         ? step.cost.isEnemyZone
