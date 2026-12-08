@@ -19,10 +19,12 @@ import {
   computeAutoEtaSchedule,
   computeCleanHudWeight,
   computeWarpedUVBounds,
+  describeW2TerrainAt,
   findNearestW2Region,
   formatFullDateTimeKST,
   formatRoadDuration,
   getCameraShotUVFootprint,
+  getWulingFineTerrainAt,
   imagePixelToWorld,
   parseCaptureFilenameCoords,
   parseMapMarkersText,
@@ -782,4 +784,19 @@ test('cameraModel parses filenames, masks HUD edges, and plans Wuling zigzag cap
   const grid = planRegionCaptureGrid('wuling');
   assert.ok(grid.length >= 15 && grid.length <= 40);
   assert.ok(grid.every((pt) => pt.x >= 20 && pt.y >= 20 && pt.filename === `${pt.x}_${pt.y}.png`));
+});
+
+test('Wuling 2x2 fine terrain grid detects rivers/mountains, describes tiles, and detours inside Wuling', () => {
+  assert.equal(getWulingFineTerrainAt(46, 49), 1); // 무양 open interior
+  assert.equal(describeW2TerrainAt(46, 49).code, 'city');
+  assert.equal(describeW2TerrainAt(183, 325).code, 'pass');
+
+  const route = calculateRoadRoute({
+    start: { x: 145, y: 94 }, // 천릉성
+    end: { x: 165, y: 231 }, // 유양
+    avoidTerrain: true,
+    baseTime: Date.parse('2026-12-07T10:00:00+09:00'),
+  });
+  assert.ok(route.autoDetourWaypoints.length >= 1);
+  assert.ok(route.rawTotalTiles >= route.directTiles);
 });

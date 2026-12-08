@@ -4,6 +4,13 @@ import {
   W2_TERRAIN_CELL_TILES,
   W2_TERRAIN_GRID_SIZE,
 } from './w2TerrainGrid.js';
+import {
+  getWulingFineTerrainAt,
+  getWulingTerrainGrid,
+  WULING_TERRAIN_CELL_TILES,
+  WULING_TERRAIN_HEIGHT,
+  WULING_TERRAIN_WIDTH,
+} from './wulingTerrainGrid.js';
 import { W2_VERIFIED_MARKERS } from './w2MapVectors.js';
 
 /**
@@ -318,22 +325,16 @@ export function simulateRoadDurationWithNight({
   };
 }
 
-function worldToTerrainCell(pt) {
-  const gx = Math.min(
-    W2_TERRAIN_GRID_SIZE - 1,
-    Math.max(0, Math.floor((clampMapCoord(pt.x) - 1) / W2_TERRAIN_CELL_TILES))
-  );
-  const gy = Math.min(
-    W2_TERRAIN_GRID_SIZE - 1,
-    Math.max(0, Math.floor((clampMapCoord(pt.y) - 1) / W2_TERRAIN_CELL_TILES))
-  );
+function worldToGridCell(pt, gw, gh, cellTiles) {
+  const gx = Math.min(gw - 1, Math.max(0, Math.floor((clampMapCoord(pt.x) - 1) / cellTiles)));
+  const gy = Math.min(gh - 1, Math.max(0, Math.floor((clampMapCoord(pt.y) - 1) / cellTiles)));
   return { gx, gy };
 }
 
-function terrainCellToWorld(gx, gy) {
+function gridCellToWorld(gx, gy, cellTiles) {
   return {
-    x: clampMapCoord(gx * W2_TERRAIN_CELL_TILES + Math.floor(W2_TERRAIN_CELL_TILES / 2)),
-    y: clampMapCoord(gy * W2_TERRAIN_CELL_TILES + Math.floor(W2_TERRAIN_CELL_TILES / 2)),
+    x: clampMapCoord(gx * cellTiles + Math.floor(cellTiles / 2) + 1),
+    y: clampMapCoord(gy * cellTiles + Math.floor(cellTiles / 2) + 1),
   };
 }
 
@@ -377,7 +378,7 @@ function buildTerrainCostMap(markers = W2_VERIFIED_MARKERS, ridgePenalty = 5.5, 
   if (Array.isArray(markers)) {
     for (const mk of markers) {
       if (!mk || (mk.type !== 'gate' && mk.type !== 'pass' && mk.type !== 'keypoint')) continue;
-      const { gx, gy } = worldToTerrainCell(mk);
+      const { gx, gy } = worldToGridCell(mk, size, size, W2_TERRAIN_CELL_TILES);
       for (let dy = -1; dy <= 1; dy += 1) {
         for (let dx = -1; dx <= 1; dx += 1) {
           const nx = gx + dx;
@@ -392,33 +393,71 @@ function buildTerrainCostMap(markers = W2_VERIFIED_MARKERS, ridgePenalty = 5.5, 
   return costs;
 }
 
-/**
- * 150x150 W2 산맥·강 비용 격자 위에서 A* 8방향 최단 우회 경유점을 탐색합니다.
- */
-export function findTerrainDetourWaypoints({
-  start,
-  end,
-  markers = W2_VERIFIED_MARKERS,
-  ridgePenalty = 5.5,
-  riverPenalty = 4.5,
+function buildWulingFineCostMap(markers = W2_VERIFIED_MARKERS, ridgePenalty = 24, riverPenalty = 18) {
+  const gw = WULING_TERRAIN_WIDTH;
+  const gh = WULING_TERRAIN_HEIGHT;
+  const cellTiles = WULING_TERRAIN_CELL_TILES;
+  const fine = getWulingTerrainGrid();
+  const coarse = getW2TerrainGrid();
+  const costs = new Float32Array(gw * gh);
+  for (let gy = 0; gy < gh; gy += 1) {
+    const wy = gy * cellTiles + 1;
+    const cy = Math.min(W2_TERRAIN_GRID_SIZE - 1, Math.floor((wy - 1) / W2_TERRAIN_CELL_TILES));
+    for (let gx = 0; gx < gw; gx += 1) {
+      const idx = gy * gw + gx;
+      const v = fine[idx];
+      if (v === 2) costs[idx] = ridgePenalty;
+      else if (v === 3) costs[idx] = riverPenalty;
+      else if (v === 1) costs[idx] = 1.0;
+      else {
+        const wx = gx * cellTiles + 1;
+        const cx = Math.min(W2_TERRAIN_GRID_SIZE - 1, Math.floor((wx - 1) / W2_TERRAIN_CELL_TILES));
+        const cv = coarse[cy * W2_TERRAIN_GRID_SIZE + cx];
+        costs[idx] = cv === 1 ? ridgePenalty : cv === 2 ? riverPenalty : 1.0;
+      }
+    }
+  }
+  if (Array.isArray(markers)) {
+    for (const mk of markers) {
+      if (!mk || (mk.type !== 'gate' && mk.type !== 'pass' && mk.type !== 'keypoint')) continue;
+      if (mk.x > gw * cellTiles + 10 || mk.y > gh * cellTiles + 10) continue;
+      const { gx, gy } = worldToGridCell(mk, gw, gh, cellTiles);
+      for (let dy = -2; dy <= 2; dy += 1) {
+        for (let dx = -2; dx <= 2; dx += 1) {
+          const nx = gx + dx;
+          const ny = gy + dy;
+          if (nx >= 0 && nx < gw && ny >= 0 && ny < gh) {
+            costs[ny * gw + nx] = 1.0;
+          }
+        }
+      }
+    }
+  }
+  return costs;
+}
+
+function runTerrainAStar({
+  gw,
+  gh,
+  cellTiles,
+  costs,
+  safeStart,
+  safeEnd,
   simplifyEpsilon = 16,
-} = {}) {
-  const safeStart = normalizeMapPoint(start, { x: 235, y: 582 });
-  const safeEnd = normalizeMapPoint(end, { x: 740, y: 745 });
-  const sCell = worldToTerrainCell(safeStart);
-  const eCell = worldToTerrainCell(safeEnd);
+  minEndpointMargin = 12,
+}) {
+  const sCell = worldToGridCell(safeStart, gw, gh, cellTiles);
+  const eCell = worldToGridCell(safeEnd, gw, gh, cellTiles);
   if (Math.max(Math.abs(eCell.gx - sCell.gx), Math.abs(eCell.gy - sCell.gy)) <= 2) {
     return [];
   }
 
-  const size = W2_TERRAIN_GRID_SIZE;
-  const costs = buildTerrainCostMap(markers, ridgePenalty, riverPenalty);
-  const startIdx = sCell.gy * size + sCell.gx;
-  const endIdx = eCell.gy * size + eCell.gx;
+  const startIdx = sCell.gy * gw + sCell.gx;
+  const endIdx = eCell.gy * gw + eCell.gx;
   costs[startIdx] = 1.0;
   costs[endIdx] = 1.0;
 
-  const totalNodes = size * size;
+  const totalNodes = gw * gh;
   const gScore = new Float32Array(totalNodes);
   gScore.fill(1e12);
   const parent = new Int32Array(totalNodes);
@@ -476,8 +515,8 @@ export function findTerrainDetourWaypoints({
     if (closed[cur]) continue;
     closed[cur] = 1;
 
-    const cx = cur % size;
-    const cy = Math.floor(cur / size);
+    const cx = cur % gw;
+    const cy = Math.floor(cur / gw);
     const curG = gScore[cur];
 
     for (let dy = -1; dy <= 1; dy += 1) {
@@ -485,14 +524,14 @@ export function findTerrainDetourWaypoints({
         if (dx === 0 && dy === 0) continue;
         const nx = cx + dx;
         const ny = cy + dy;
-        if (nx < 0 || nx >= size || ny < 0 || ny >= size) continue;
-        const nIdx = ny * size + nx;
+        if (nx < 0 || nx >= gw || ny < 0 || ny >= gh) continue;
+        const nIdx = ny * gw + nx;
         if (closed[nIdx]) continue;
 
         let stepCost = costs[nIdx];
         if (dx !== 0 && dy !== 0) {
-          const sideA = costs[cy * size + nx];
-          const sideB = costs[ny * size + cx];
+          const sideA = costs[cy * gw + nx];
+          const sideB = costs[ny * gw + cx];
           if (sideA > 1.5 && sideB > 1.5) {
             stepCost = Math.max(stepCost, Math.min(sideA, sideB));
           }
@@ -514,7 +553,7 @@ export function findTerrainDetourWaypoints({
   const cellChain = [];
   let cursor = endIdx;
   while (cursor !== -1) {
-    cellChain.push(terrainCellToWorld(cursor % size, Math.floor(cursor / size)));
+    cellChain.push(gridCellToWorld(cursor % gw, Math.floor(cursor / gw), cellTiles));
     if (cursor === startIdx) break;
     cursor = parent[cursor];
   }
@@ -526,8 +565,88 @@ export function findTerrainDetourWaypoints({
   return simplified.slice(1, -1).filter((pt) => {
     const dStart = Math.max(Math.abs(pt.x - safeStart.x), Math.abs(pt.y - safeStart.y));
     const dEnd = Math.max(Math.abs(pt.x - safeEnd.x), Math.abs(pt.y - safeEnd.y));
-    return dStart >= 12 && dEnd >= 12;
+    return dStart >= minEndpointMargin && dEnd >= minEndpointMargin;
   });
+}
+
+/**
+ * 무릉 고해상도(2x2타일) 우선 + W2 전역(10x10타일) 비용 격자 위에서 A* 8방향 최단 우회 경유점을 탐색합니다.
+ */
+export function findTerrainDetourWaypoints({
+  start,
+  end,
+  markers = W2_VERIFIED_MARKERS,
+  ridgePenalty = 5.5,
+  riverPenalty = 4.5,
+  simplifyEpsilon = 16,
+} = {}) {
+  const safeStart = normalizeMapPoint(start, { x: 235, y: 582 });
+  const safeEnd = normalizeMapPoint(end, { x: 740, y: 745 });
+  const maxFineX = WULING_TERRAIN_WIDTH * WULING_TERRAIN_CELL_TILES;
+  const maxFineY = WULING_TERRAIN_HEIGHT * WULING_TERRAIN_CELL_TILES;
+
+  if (
+    safeStart.x <= maxFineX &&
+    safeStart.y <= maxFineY &&
+    safeEnd.x <= maxFineX &&
+    safeEnd.y <= maxFineY
+  ) {
+    return runTerrainAStar({
+      gw: WULING_TERRAIN_WIDTH,
+      gh: WULING_TERRAIN_HEIGHT,
+      cellTiles: WULING_TERRAIN_CELL_TILES,
+      costs: buildWulingFineCostMap(markers, Math.max(24, ridgePenalty * 4), Math.max(18, riverPenalty * 4)),
+      safeStart,
+      safeEnd,
+      simplifyEpsilon: Math.min(simplifyEpsilon, 4),
+      minEndpointMargin: 5,
+    });
+  }
+
+  return runTerrainAStar({
+    gw: W2_TERRAIN_GRID_SIZE,
+    gh: W2_TERRAIN_GRID_SIZE,
+    cellTiles: W2_TERRAIN_CELL_TILES,
+    costs: buildTerrainCostMap(markers, ridgePenalty, riverPenalty),
+    safeStart,
+    safeEnd,
+    simplifyEpsilon,
+    minEndpointMargin: 12,
+  });
+}
+
+/**
+ * (wx, wy) 1칸 좌표의 지형 유형을 반환 (천하방주 스타일 호버 HUD 표시용)
+ */
+export function describeW2TerrainAt(wx, wy, markers = W2_VERIFIED_MARKERS) {
+  const x = clampMapCoord(wx);
+  const y = clampMapCoord(wy);
+  if (Array.isArray(markers)) {
+    for (const mk of markers) {
+      if (!mk) continue;
+      const d = Math.max(Math.abs(x - mk.x), Math.abs(y - mk.y));
+      if ((mk.type === 'gate' || mk.type === 'pass') && d <= 2) {
+        return { x, y, code: 'pass', label: `${mk.name || '관문·부두'} (통행 가능)`, blocked: false };
+      }
+      if (mk.type === 'city') {
+        const half = mk.level >= 10 ? 4 : mk.level >= 8 ? 3 : 2;
+        if (d <= half) {
+          return { x, y, code: 'city', label: `${mk.name || '성지'} 내부 부지`, blocked: false };
+        }
+      }
+    }
+  }
+  const fine = getWulingFineTerrainAt(x, y);
+  if (fine === 2) return { x, y, code: 'mountain', label: '산 · 통행불가', blocked: true };
+  if (fine === 3) return { x, y, code: 'river', label: '강 · 수계(부두 필요)', blocked: true };
+  if (fine === 1) return { x, y, code: 'open', label: '공터 (무릉 2×2 실측)', blocked: false };
+
+  const gx = Math.min(W2_TERRAIN_GRID_SIZE - 1, Math.max(0, Math.floor((x - 1) / W2_TERRAIN_CELL_TILES)));
+  const gy = Math.min(W2_TERRAIN_GRID_SIZE - 1, Math.max(0, Math.floor((y - 1) / W2_TERRAIN_CELL_TILES)));
+  const coarse = getW2TerrainGrid()[gy * W2_TERRAIN_GRID_SIZE + gx];
+  if (coarse === 1) return { x, y, code: 'mountain', label: '산맥 능선 (개략)', blocked: true };
+  if (coarse === 2) return { x, y, code: 'river', label: '강 · 수계 (개략)', blocked: true };
+  return { x, y, code: 'open', label: '공터', blocked: false };
 }
 
 /**

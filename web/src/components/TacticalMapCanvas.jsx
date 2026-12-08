@@ -1,14 +1,23 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   buildRouteTileTicks,
+  describeW2TerrainAt,
   findNearestW2Region,
+  getW2TerrainGrid,
+  getWulingFineTerrainAt,
+  getWulingTerrainGrid,
   MAP_MARKER_TYPES,
   W2_FERRY_LINKS,
   W2_MAP_META,
   W2_MOUNTAIN_RIDGES,
   W2_RIVERS,
+  W2_TERRAIN_CELL_TILES,
+  W2_TERRAIN_GRID_SIZE,
   W2_TERRAIN_ZONES,
   W2_TRUNK_ROADS,
+  WULING_TERRAIN_CELL_TILES,
+  WULING_TERRAIN_HEIGHT,
+  WULING_TERRAIN_WIDTH,
 } from '@jeongcheol/core';
 
 const SQRT2 = Math.SQRT2;
@@ -82,6 +91,7 @@ export function TacticalMapCanvas({
   const wrapRef = useRef(null);
   const canvasRef = useRef(null);
   const rasterRef = useRef(null);
+  const terrainRasterRef = useRef(null);
   const [rasterLoaded, setRasterLoaded] = useState(false);
   const [hoverScreenMarkerId, setHoverScreenMarkerId] = useState(null);
   const [hoverWorldPt, setHoverWorldPt] = useState(null);
@@ -102,6 +112,55 @@ export function TacticalMapCanvas({
       setRasterLoaded(true);
     };
     img.src = W2_MAP_META.imagePath;
+  }, []);
+
+  // Pre-bake low-zoom (pxPerTile < 2.0) 900x900 UV terrain overview (W2 coarse + Wuling 2x2 fine)
+  useEffect(() => {
+    if (terrainRasterRef.current || typeof document === 'undefined') return;
+    const off = document.createElement('canvas');
+    off.width = 900;
+    off.height = 900;
+    const octx = off.getContext('2d');
+    const sc = 0.3; // u: 0..3000, v: -1500..1500
+    const drawOffDiamond = (wx0, wy0, cell, fill) => {
+      const cx = wx0 + cell * 0.5;
+      const cy = wy0 + cell * 0.5;
+      const u0 = cx + cy;
+      const v0 = cx - cy;
+      const px = u0 * sc;
+      const py = (v0 + 1500) * sc;
+      const hr = Math.max(0.8, cell * sc);
+      octx.fillStyle = fill;
+      octx.beginPath();
+      octx.moveTo(px - hr, py);
+      octx.lineTo(px, py - hr);
+      octx.lineTo(px + hr, py);
+      octx.lineTo(px, py + hr);
+      octx.closePath();
+      octx.fill();
+    };
+    const coarse = getW2TerrainGrid();
+    for (let gy = 0; gy < W2_TERRAIN_GRID_SIZE; gy += 1) {
+      for (let gx = 0; gx < W2_TERRAIN_GRID_SIZE; gx += 1) {
+        const val = coarse[gy * W2_TERRAIN_GRID_SIZE + gx];
+        if (val === 0) continue;
+        const wx0 = gx * W2_TERRAIN_CELL_TILES + 1;
+        const wy0 = gy * W2_TERRAIN_CELL_TILES + 1;
+        if (getWulingFineTerrainAt(wx0 + 2, wy0 + 2) !== 0) continue;
+        drawOffDiamond(wx0, wy0, W2_TERRAIN_CELL_TILES, val === 1 ? 'rgba(104, 84, 64, 0.72)' : 'rgba(29, 128, 172, 0.72)');
+      }
+    }
+    const fine = getWulingTerrainGrid();
+    for (let gy = 0; gy < WULING_TERRAIN_HEIGHT; gy += 1) {
+      for (let gx = 0; gx < WULING_TERRAIN_WIDTH; gx += 1) {
+        const val = fine[gy * WULING_TERRAIN_WIDTH + gx];
+        if (val !== 2 && val !== 3) continue;
+        const wx0 = gx * WULING_TERRAIN_CELL_TILES + 1;
+        const wy0 = gy * WULING_TERRAIN_CELL_TILES + 1;
+        drawOffDiamond(wx0, wy0, WULING_TERRAIN_CELL_TILES, val === 2 ? 'rgba(116, 92, 70, 0.85)' : 'rgba(32, 138, 184, 0.82)');
+      }
+    }
+    terrainRasterRef.current = off;
   }, []);
 
   // Mouse wheel zoom centered on cursor (works reliably on mount/toggle)
@@ -242,6 +301,119 @@ export function TacticalMapCanvas({
       ctx.drawImage(ov.image, tl.sx, tl.sy, drawW, drawH);
       ctx.restore();
     });
+
+    // Tianxia Ark style crisp 2D terrain tile layer (W2 10x10 coarse + Wuling 2x2 extracted small hills & rivers)
+    if (camera.pxPerTile < 2.0 && terrainRasterRef.current) {
+      const tl = worldToScreen(-750, 750, camera, cssW, cssH);
+      const br = worldToScreen(2250, 750, camera, cssW, cssH);
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(terrainRasterRef.current, tl.sx, tl.sy, br.sx - tl.sx, br.sy - tl.sy);
+      ctx.restore();
+    } else {
+      const appendDiamond = (x0, y0, cell) => {
+        const a = worldToScreen(x0, y0 + cell, camera, cssW, cssH);
+        const b = worldToScreen(x0 + cell, y0 + cell, camera, cssW, cssH);
+        const c = worldToScreen(x0 + cell, y0, camera, cssW, cssH);
+        const d = worldToScreen(x0, y0, camera, cssW, cssH);
+        ctx.moveTo(a.sx, a.sy);
+        ctx.lineTo(b.sx, b.sy);
+        ctx.lineTo(c.sx, c.sy);
+        ctx.lineTo(d.sx, d.sy);
+        ctx.closePath();
+      };
+      const appendHatch = (x0, y0, cell) => {
+        const a = worldToScreen(x0 + cell * 0.15, y0 + cell * 0.85, camera, cssW, cssH);
+        const c = worldToScreen(x0 + cell * 0.85, y0 + cell * 0.15, camera, cssW, cssH);
+        ctx.moveTo(a.sx, a.sy);
+        ctx.lineTo(c.sx, c.sy);
+        const b = worldToScreen(x0 + cell * 0.5, y0 + cell * 0.9, camera, cssW, cssH);
+        const d = worldToScreen(x0 + cell * 0.9, y0 + cell * 0.5, camera, cssW, cssH);
+        ctx.moveTo(b.sx, b.sy);
+        ctx.lineTo(d.sx, d.sy);
+      };
+
+      const step = camera.pxPerTile / SQRT2;
+      const renderRivers = [];
+      const renderMountains = [];
+
+      // Coarse 10x10 W2 terrain outside Wuling fine coverage
+      const coarse = getW2TerrainGrid();
+      const cMinX = Math.max(0, Math.floor((minWX - 1) / W2_TERRAIN_CELL_TILES));
+      const cMaxX = Math.min(W2_TERRAIN_GRID_SIZE - 1, Math.floor((maxWX - 1) / W2_TERRAIN_CELL_TILES));
+      const cMinY = Math.max(0, Math.floor((minWY - 1) / W2_TERRAIN_CELL_TILES));
+      const cMaxY = Math.min(W2_TERRAIN_GRID_SIZE - 1, Math.floor((maxWY - 1) / W2_TERRAIN_CELL_TILES));
+      for (let gy = cMinY; gy <= cMaxY; gy += 1) {
+        const y0 = gy * W2_TERRAIN_CELL_TILES + 1;
+        for (let gx = cMinX; gx <= cMaxX; gx += 1) {
+          const val = coarse[gy * W2_TERRAIN_GRID_SIZE + gx];
+          if (val === 0) continue;
+          const x0 = gx * W2_TERRAIN_CELL_TILES + 1;
+          if (getWulingFineTerrainAt(x0 + 2, y0 + 2) !== 0) continue;
+          if (val === 1) renderMountains.push([x0, y0, W2_TERRAIN_CELL_TILES]);
+          else if (val === 2) renderRivers.push([x0, y0, W2_TERRAIN_CELL_TILES]);
+        }
+      }
+
+      // High-res 2x2 Wuling extracted rivers & small rock ridges
+      const fine = getWulingTerrainGrid();
+      const fMinX = Math.max(0, Math.floor((minWX - 1) / WULING_TERRAIN_CELL_TILES));
+      const fMaxX = Math.min(WULING_TERRAIN_WIDTH - 1, Math.floor((maxWX - 1) / WULING_TERRAIN_CELL_TILES));
+      const fMinY = Math.max(0, Math.floor((minWY - 1) / WULING_TERRAIN_CELL_TILES));
+      const fMaxY = Math.min(WULING_TERRAIN_HEIGHT - 1, Math.floor((maxWY - 1) / WULING_TERRAIN_CELL_TILES));
+      if (fMaxX >= fMinX && fMaxY >= fMinY) {
+        for (let gy = fMinY; gy <= fMaxY; gy += 1) {
+          const y0 = gy * WULING_TERRAIN_CELL_TILES + 1;
+          for (let gx = fMinX; gx <= fMaxX; gx += 1) {
+            const val = fine[gy * WULING_TERRAIN_WIDTH + gx];
+            if (val !== 2 && val !== 3) continue;
+            const x0 = gx * WULING_TERRAIN_CELL_TILES + 1;
+            if (val === 3) renderRivers.push([x0, y0, WULING_TERRAIN_CELL_TILES]);
+            else renderMountains.push([x0, y0, WULING_TERRAIN_CELL_TILES]);
+          }
+        }
+      }
+
+      if (renderRivers.length > 0) {
+        ctx.beginPath();
+        for (let i = 0; i < renderRivers.length; i += 1) {
+          const [x0, y0, cell] = renderRivers[i];
+          appendDiamond(x0, y0, cell);
+        }
+        ctx.fillStyle = 'rgba(26, 128, 174, 0.78)';
+        ctx.fill();
+        if (step >= 2.2) {
+          ctx.strokeStyle = 'rgba(103, 232, 249, 0.34)';
+          ctx.lineWidth = 0.85;
+          ctx.stroke();
+        }
+      }
+
+      if (renderMountains.length > 0) {
+        ctx.beginPath();
+        for (let i = 0; i < renderMountains.length; i += 1) {
+          const [x0, y0, cell] = renderMountains[i];
+          appendDiamond(x0, y0, cell);
+        }
+        ctx.fillStyle = 'rgba(106, 84, 65, 0.82)';
+        ctx.fill();
+        if (step >= 2.0) {
+          ctx.strokeStyle = 'rgba(196, 168, 138, 0.42)';
+          ctx.lineWidth = 0.9;
+          ctx.stroke();
+        }
+        if (camera.pxPerTile >= 3.0) {
+          ctx.beginPath();
+          for (let i = 0; i < renderMountains.length; i += 1) {
+            const [x0, y0, cell] = renderMountains[i];
+            appendHatch(x0, y0, cell);
+          }
+          ctx.strokeStyle = 'rgba(226, 206, 182, 0.34)';
+          ctx.lineWidth = 0.85;
+          ctx.stroke();
+        }
+      }
+    }
 
     // Region polygons & subtle vector borders
     if (!showTerrainRef || showVectorOverlay || camera.pxPerTile >= 1.2) {
@@ -388,15 +560,24 @@ export function TacticalMapCanvas({
     }
     (customVectors?.roads || []).forEach((item) => drawRoadPath(item.points, true));
 
-    // Rivers
+    // Rivers & Mountain Ridges outside Wuling fine grid (inside Wuling, crisp 2x2 extracted tiles already render!)
+    const inWulingFineBox = (pts) =>
+      Array.isArray(pts) &&
+      pts.length > 0 &&
+      pts.every(([x, y]) => x <= WULING_TERRAIN_WIDTH * WULING_TERRAIN_CELL_TILES && y <= WULING_TERRAIN_HEIGHT * WULING_TERRAIN_CELL_TILES);
+
     if (showBuiltinVectors) {
-      W2_RIVERS.forEach((river) => drawRiverPath(river.points, river.width, false));
+      W2_RIVERS.forEach((river) => {
+        if (!inWulingFineBox(river.points)) drawRiverPath(river.points, river.width, false);
+      });
     }
     (customVectors?.rivers || []).forEach((item) => drawRiverPath(item.points, item.width || 2.4, true));
 
     // Mountain ridges (multi-pass dark base + rock ridge spine)
     if (showBuiltinVectors) {
-      W2_MOUNTAIN_RIDGES.forEach((ridge) => drawRidgePath(ridge.points, false));
+      W2_MOUNTAIN_RIDGES.forEach((ridge) => {
+        if (!inWulingFineBox(ridge.points)) drawRidgePath(ridge.points, false);
+      });
     }
     (customVectors?.ridges || []).forEach((item) => drawRidgePath(item.points, true));
 
@@ -852,8 +1033,14 @@ export function TacticalMapCanvas({
     const wy = Math.round(wf.y);
     const inBounds = wx >= 1 && wx <= 1500 && wy >= 1 && wy <= 1500;
     const nextHover = inBounds
-      ? { x: wx, y: wy, inBounds: true, region: findNearestW2Region(wx, wy) }
-      : { x: wx, y: wy, inBounds: false, region: null };
+      ? {
+          x: wx,
+          y: wy,
+          inBounds: true,
+          region: findNearestW2Region(wx, wy),
+          terrain: describeW2TerrainAt(wx, wy, markers),
+        }
+      : { x: wx, y: wy, inBounds: false, region: null, terrain: null };
     setHoverWorldPt(nextHover);
     onHoverWorld?.(nextHover);
   };

@@ -223,7 +223,8 @@ export function SeasonMapPlanner({
         setShowBuiltinVectors(false);
         return;
       }
-      // IndexedDB에 사용자 보정본이 없으면 기본 내장 무릉 33장 1:1 합성 지도 자동 로드
+      // IndexedDB에 사용자 보정본이 없으면 기본 내장 무릉 33장 참고 레이어를 비표시(필요 시 토글)로 등록
+      // 기본 화면은 천하방주 스타일 2x2 추출 타일·벡터 지도로 깔끔하게 표시
       try {
         const base = import.meta.env.BASE_URL || '/';
         const builtinSrc = `${base}maps/w2-wuling-stitched.png`;
@@ -232,7 +233,7 @@ export function SeasonMapPlanner({
           setWarpedOverlays([
             {
               id: 'builtin-wuling-33',
-              name: '무릉 1:1 실사 합성 (33장)',
+              name: '무릉 1:1 실사 참고 (33장)',
               dataUrl: builtinSrc,
               image,
               minU: -14,
@@ -243,12 +244,12 @@ export function SeasonMapPlanner({
               centerY: 185,
               spanU: 656,
               spanV: 965,
-              visible: true,
-              opacity: 0.9,
+              visible: false,
+              opacity: 0.72,
               createdAt: 0,
             },
           ]);
-          setShowBuiltinVectors(false);
+          setShowBuiltinVectors(true);
         }
       } catch {
         // ignore if static asset missing
@@ -972,12 +973,31 @@ export function SeasonMapPlanner({
           onHoverWorld={setHoverInfo}
         />
 
-        {/* 지도 하단 실시간 좌표 HUD */}
+        {/* 지도 하단 실시간 좌표 + 지형 HUD */}
         <div className="map-hud num">
           <Compass size={13} color="#e5a93c" />
           {hoverInfo && hoverInfo.inBounds ? (
             <span>
-              커서: <strong>({hoverInfo.x}, {hoverInfo.y})</strong> · {hoverInfo.region.name} 부근
+              커서: <strong>({hoverInfo.x}, {hoverInfo.y})</strong> · {hoverInfo.region.name}
+              {hoverInfo.terrain && (
+                <>
+                  {' '}·{' '}
+                  <strong
+                    style={{
+                      color:
+                        hoverInfo.terrain.code === 'mountain'
+                          ? '#d6b48a'
+                          : hoverInfo.terrain.code === 'river'
+                          ? '#67e8f9'
+                          : hoverInfo.terrain.code === 'city' || hoverInfo.terrain.code === 'pass'
+                          ? '#f5c66b'
+                          : '#6ee7b7',
+                    }}
+                  >
+                    {hoverInfo.terrain.label}
+                  </strong>
+                </>
+              )}
             </span>
           ) : (
             <span>
