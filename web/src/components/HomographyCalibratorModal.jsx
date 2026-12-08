@@ -2,10 +2,24 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   applyHomography,
   computeWarpedUVBounds,
+  parseCaptureFilenameCoords,
+  planRegionCaptureGrid,
   solveAffineTransform,
   solveHomography,
 } from '@jeongcheol/core';
-import { CheckCircle2, ClipboardPaste, Crosshair, RotateCcw, Upload, X } from 'lucide-react';
+import {
+  Check,
+  CheckCircle2,
+  ClipboardPaste,
+  Copy,
+  Crosshair,
+  Images,
+  RotateCcw,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import { stitchBatchCameraShots } from '../utils/batchStitch.js';
 import { bakeScreenshotToUVCanvas, loadImageFromSrc } from '../utils/warpBake.js';
 
 const PIN_COLORS = ['#38bdf8', '#f5c66b', '#34d399', '#a78bfa'];
@@ -25,6 +39,7 @@ export function HomographyCalibratorModal({
   onClose,
   onApplyOverlay,
 }) {
+  const [tab, setTab] = useState('single');
   const [imageName, setImageName] = useState('무릉 보정 스샷');
   const [imgEl, setImgEl] = useState(null);
   const [fitMode, setFitMode] = useState('affine');
@@ -35,8 +50,92 @@ export function HomographyCalibratorModal({
   const [baking, setBaking] = useState(false);
   const [bakeError, setBakeError] = useState('');
 
+  // 일괄 자동 1:1 합성 상태
+  const [batchItems, setBatchItems] = useState([]);
+  const [batchProgress, setBatchProgress] = useState(null);
+  const [batchError, setBatchError] = useState('');
+  const [gridCopied, setGridCopied] = useState(false);
+
   const previewCanvasRef = useRef(null);
   const fileInputRef = useRef(null);
+  const batchInputRef = useRef(null);
+
+  const wulingGuide = useMemo(() => planRegionCaptureGrid('wuling'), []);
+
+  const loadBatchFiles = useCallback(async (fileList) => {
+    const files = Array.from(fileList || []).filter((f) => f.type?.startsWith('image/'));
+    if (files.length === 0) return;
+    setBatchError('');
+    const loaded = [];
+    for (const file of files) {
+      const dataUrl = await new Promise((resolve) => {
+        const r = new FileReader();
+        r.onload = () => resolve(String(r.result || ''));
+        r.onerror = () => resolve('');
+        r.readAsDataURL(file);
+      });
+      if (!dataUrl) continue;
+      try {
+        const image = await loadImageFromSrc(dataUrl);
+        const parsed = parseCaptureFilenameCoords(file.name);
+        const isMoveShot = file.name.includes('이동');
+        loaded.push({
+          id: `b-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          name: file.name,
+          image,
+          x: parsed ? String(parsed.x) : '',
+          y: parsed ? String(parsed.y) : '',
+          enabled: Boolean(parsed) && !isMoveShot,
+          isMoveShot,
+        });
+      } catch {
+        // skip invalid image
+      }
+    }
+    setBatchItems((prev) => [...prev, ...loaded]);
+  }, []);
+
+  const handleBatchStitch = async () => {
+    const valid = batchItems
+      .filter((it) => it.enabled && it.x !== '' && it.y !== '')
+      .map((it) => ({
+        name: it.name,
+        image: it.image,
+        x: Math.max(1, Math.min(1500, Number(it.x))),
+        y: Math.max(1, Math.min(1500, Number(it.y))),
+      }))
+      .filter((it) => Number.isFinite(it.x) && Number.isFinite(it.y));
+
+    if (valid.length === 0) {
+      setBatchError('합성할 유효 좌표 스샷을 최소 1장 이상 체크해 주세요.');
+      return;
+    }
+    setBaking(true);
+    setBatchError('');
+    try {
+      const record = await stitchBatchCameraShots(valid, {
+        onProgress: (p) => setBatchProgress(p),
+      });
+      await onApplyOverlay(record);
+      onClose();
+    } catch (err) {
+      setBatchError(err?.message || '일괄 합성 중 오류가 발생했습니다.');
+    } finally {
+      setBaking(false);
+      setBatchProgress(null);
+    }
+  };
+
+  const handleCopyWulingGuide = async () => {
+    const text = wulingGuide.map((g, i) => `${i + 1}. (${g.x}, ${g.y}) -> ${g.filename}`).join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      setGridCopied(true);
+      setTimeout(() => setGridCopied(false), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
 
   const loadImageFile = useCallback(async (file) => {
     if (!file || !file.type.startsWith('image/')) return;
@@ -471,17 +570,216 @@ export function HomographyCalibratorModal({
       <div className="calibrator-modal" onClick={(e) => e.stopPropagation()}>
         <div className="calibrator-header">
           <div>
-            <h3>스샷 4점 원근 보정 (1:1 평면 펴기)</h3>
+            <h3>스샷 1:1 평면 보정 · 일괄 합성기</h3>
             <p className="muted tiny">
-              스샷에서 <strong>성지·부두·외곽 모서리 4곳</strong>을 사각형 넓게 클릭하고 좌표를 연결하면,
-              3D 기울기를 수학적으로 펴서 1:1 격자 바닥에 깔아줍니다.
+              {tab === 'batch'
+                ? '고정 창(~1090×548 · 휠 1칸 확대)에서 X_Y.png 여러 장을 올리면 UI를 잘라내고 자동으로 1:1 무이음새 합성합니다.'
+                : '스샷에서 성지·부두·외곽 모서리 3~4곳을 클릭하고 좌표를 연결하면, 기울기를 수학적으로 펴서 1:1 격자 바닥에 깔아줍니다.'}
             </p>
+            <div className="batch-tab-row">
+              <button
+                type="button"
+                className={tab === 'single' ? 'primary-btn compact' : 'ghost-btn compact'}
+                onClick={() => setTab('single')}
+              >
+                <Crosshair size={13} /> 단일 스샷 보정 (3~4점)
+              </button>
+              <button
+                type="button"
+                className={tab === 'batch' ? 'primary-btn compact' : 'ghost-btn compact'}
+                onClick={() => setTab('batch')}
+              >
+                <Images size={13} /> 일괄 자동 1:1 합성 (X_Y.png 여러 장)
+              </button>
+            </div>
           </div>
           <button type="button" className="ghost-btn compact" onClick={onClose} aria-label="닫기">
             <X size={16} />
           </button>
         </div>
 
+        {tab === 'batch' ? (
+          <div className="calibrator-body">
+            <div
+              className="calibrator-canvas-pane"
+              style={{ padding: 14, gap: 10 }}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                if (e.dataTransfer?.files?.length) loadBatchFiles(e.dataTransfer.files);
+              }}
+            >
+              <div className="row wrap gap-xs" style={{ justifyContent: 'space-between' }}>
+                <div className="row gap-xs wrap">
+                  <button
+                    type="button"
+                    className="primary-btn compact"
+                    onClick={() => batchInputRef.current?.click()}
+                  >
+                    <Upload size={14} /> 스샷 여러 장 선택 (X_Y.png)
+                  </button>
+                  {batchItems.length > 0 && (
+                    <button
+                      type="button"
+                      className="ghost-btn compact"
+                      onClick={() => setBatchItems([])}
+                    >
+                      목록 비우기
+                    </button>
+                  )}
+                </div>
+                <span className="tiny muted">
+                  총 {batchItems.length}장 · 선택됨{' '}
+                  <strong>
+                    {batchItems.filter((i) => i.enabled && i.x !== '' && i.y !== '').length}장
+                  </strong>
+                </span>
+              </div>
+
+              {batchItems.length === 0 ? (
+                <div className="calibrator-dropzone" style={{ minHeight: 280 }}>
+                  <Images size={30} className="accent" />
+                  <div className="drop-title">`X_Y.png` 스샷 파일들을 한꺼번에 끌어다 놓으세요</div>
+                  <p className="muted tiny">
+                    예: <code>46_49.png</code>, <code>61_49.png</code>, <code>46_64.png</code>,{' '}
+                    <code>61_64.png</code> · 파일명에서 좌표를 자동 추출하며 <code>_이동</code> 스샷은
+                    자동 제외됩니다.
+                  </p>
+                </div>
+              ) : (
+                <div className="batch-shot-list">
+                  {batchItems.map((it) => (
+                    <div key={it.id} className="batch-shot-row">
+                      <input
+                        type="checkbox"
+                        checked={it.enabled}
+                        onChange={(e) =>
+                          setBatchItems((prev) =>
+                            prev.map((row) =>
+                              row.id === it.id ? { ...row, enabled: e.target.checked } : row,
+                            ),
+                          )
+                        }
+                      />
+                      <span className="tiny batch-filename" title={it.name}>
+                        {it.name}
+                      </span>
+                      {it.isMoveShot && <span className="pill neutral tiny">이동스샷</span>}
+                      <span className="tiny muted">X</span>
+                      <input
+                        type="number"
+                        className="batch-coord-input"
+                        min={1}
+                        max={1500}
+                        value={it.x}
+                        onChange={(e) =>
+                          setBatchItems((prev) =>
+                            prev.map((row) =>
+                              row.id === it.id ? { ...row, x: e.target.value } : row,
+                            ),
+                          )
+                        }
+                      />
+                      <span className="tiny muted">Y</span>
+                      <input
+                        type="number"
+                        className="batch-coord-input"
+                        min={1}
+                        max={1500}
+                        value={it.y}
+                        onChange={(e) =>
+                          setBatchItems((prev) =>
+                            prev.map((row) =>
+                              row.id === it.id ? { ...row, y: e.target.value } : row,
+                            ),
+                          )
+                        }
+                      />
+                      <button
+                        type="button"
+                        className="ghost-btn compact"
+                        onClick={() =>
+                          setBatchItems((prev) => prev.filter((row) => row.id !== it.id))
+                        }
+                        aria-label="제거"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <input
+                ref={batchInputRef}
+                type="file"
+                accept="image/*"
+                multiple
+                hidden
+                onChange={(e) => {
+                  if (e.target.files?.length) loadBatchFiles(e.target.files);
+                  e.target.value = '';
+                }}
+              />
+            </div>
+
+            <div className="calibrator-sidebar">
+              <div className="batch-guide-box">
+                <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}>
+                  <strong className="tiny">무릉 전체 최소 촬영 좌표표 ({wulingGuide.length}장)</strong>
+                  <button
+                    type="button"
+                    className="ghost-btn compact"
+                    onClick={handleCopyWulingGuide}
+                  >
+                    {gridCopied ? <Check size={12} /> : <Copy size={12} />}
+                    {gridCopied ? '복사됨' : '좌표표 복사'}
+                  </button>
+                </div>
+                <p className="tiny muted" style={{ margin: '0 0 6px' }}>
+                  창 크기(~1090×548) 유지 · 돋보기 <code>이동</code> → 중앙에서 <strong>휠 1칸</strong>{' '}
+                  확대 후 아래 좌표 이름(<code>X_Y.png</code>)으로 저장하세요.
+                </p>
+                <div className="batch-guide-grid tiny num">
+                  {wulingGuide.map((g, idx) => (
+                    <span key={`${g.x}-${g.y}`} className="batch-guide-chip">
+                      {idx + 1}. ({g.x},{g.y})
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              <div className="calibrator-status-box">
+                {batchProgress ? (
+                  <span className="tiny status-ok">
+                    자동 스냅·페더링 합성 중... ({batchProgress.current}/{batchProgress.total}){' '}
+                    {batchProgress.name}
+                  </span>
+                ) : batchError ? (
+                  <span className="tiny status-bad">{batchError}</span>
+                ) : (
+                  <span className="tiny muted">
+                    UI(상단바·채팅·초상화) 자동 제거 + 픽셀 스냅 정렬 + 경계 페더링까지 한 번에 처리됩니다.
+                  </span>
+                )}
+              </div>
+
+              <button
+                type="button"
+                className="primary-btn full-width"
+                disabled={
+                  baking ||
+                  batchItems.filter((i) => i.enabled && i.x !== '' && i.y !== '').length === 0
+                }
+                onClick={handleBatchStitch}
+              >
+                {baking
+                  ? '1:1 지도 자동 합성 중...'
+                  : `선택한 ${batchItems.filter((i) => i.enabled && i.x !== '' && i.y !== '').length}장 자동 1:1 합성 후 지도에 얹기`}
+              </button>
+            </div>
+          </div>
+        ) : (
         <div className="calibrator-body">
           <div
             className="calibrator-canvas-pane"
@@ -714,6 +1012,7 @@ export function HomographyCalibratorModal({
             </button>
           </div>
         </div>
+        )}
       </div>
     </div>
   );

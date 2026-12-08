@@ -17,12 +17,16 @@ import {
   calculateStockAtTime,
   calculateTargetReach,
   computeAutoEtaSchedule,
+  computeCleanHudWeight,
   computeWarpedUVBounds,
   findNearestW2Region,
   formatFullDateTimeKST,
   formatRoadDuration,
+  getCameraShotUVFootprint,
   imagePixelToWorld,
+  parseCaptureFilenameCoords,
   parseMapMarkersText,
+  planRegionCaptureGrid,
   resolveLiveAnchorStock,
   simulateTimeline,
   solveAffineTransform,
@@ -761,4 +765,21 @@ test('solveHomography recovers 3D perspective tilted world coords accurately and
   const affBounds = computeWarpedUVBounds(affSolved.H, 1280, 720);
   assert.equal(affBounds.ok, true);
   assert.equal(affBounds.severePinch, false);
+});
+
+test('cameraModel parses filenames, masks HUD edges, and plans Wuling zigzag capture grid', () => {
+  assert.deepEqual(parseCaptureFilenameCoords('46_49.png'), { x: 46, y: 49 });
+  assert.deepEqual(parseCaptureFilenameCoords('wuling_145-94.jpg'), { x: 145, y: 94 });
+  assert.equal(parseCaptureFilenameCoords('random_screenshot.png'), null);
+
+  assert.equal(computeCleanHudWeight(0.5, 0.5) > 0.9, true);
+  assert.equal(computeCleanHudWeight(0.02, 0.5), 0); // left HUD clipped
+  assert.equal(computeCleanHudWeight(0.95, 0.5), 0); // right hero portraits clipped
+
+  const fp = getCameraShotUVFootprint(46, 49);
+  assert.ok(fp.spanU > 150 && fp.spanV > 60);
+
+  const grid = planRegionCaptureGrid('wuling');
+  assert.ok(grid.length >= 15 && grid.length <= 40);
+  assert.ok(grid.every((pt) => pt.x >= 20 && pt.y >= 20 && pt.filename === `${pt.x}_${pt.y}.png`));
 });
