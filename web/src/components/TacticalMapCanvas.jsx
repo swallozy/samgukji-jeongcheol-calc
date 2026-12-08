@@ -9,12 +9,9 @@ import {
   MAP_MARKER_TYPES,
   W2_FERRY_LINKS,
   W2_MAP_META,
-  W2_MOUNTAIN_RIDGES,
-  W2_RIVERS,
   W2_TERRAIN_CELL_TILES,
   W2_TERRAIN_GRID_SIZE,
   W2_TERRAIN_ZONES,
-  W2_TRUNK_ROADS,
   WULING_TERRAIN_CELL_TILES,
   WULING_TERRAIN_HEIGHT,
   WULING_TERRAIN_WIDTH,
@@ -78,13 +75,9 @@ export function TacticalMapCanvas({
   onSelectMarker,
   route,
   toolMode,
-  showGrid,
   showTerrainRef,
   showVectorOverlay,
-  showBuiltinVectors = true,
   warpedOverlays = [],
-  customVectors = null,
-  traceDraft = null,
   onCanvasClickWorld,
   onHoverWorld,
 }) {
@@ -441,42 +434,6 @@ export function TacticalMapCanvas({
       });
     }
 
-    // Adaptive coordinate grid (300 -> 50 -> 10 -> true 1x1 diamond tiles!)
-    const drawGridLines = (stepTiles, strokeStyle, lineWidth, dashed = false) => {
-      ctx.strokeStyle = strokeStyle;
-      ctx.lineWidth = lineWidth;
-      ctx.setLineDash(dashed ? [3, 4] : []);
-      ctx.beginPath();
-      const startX = Math.max(stepTiles, Math.floor(minWX / stepTiles) * stepTiles);
-      for (let x = startX; x <= maxWX; x += stepTiles) {
-        const a = worldToScreen(x, minWY, camera, cssW, cssH);
-        const b = worldToScreen(x, maxWY, camera, cssW, cssH);
-        ctx.moveTo(a.sx, a.sy);
-        ctx.lineTo(b.sx, b.sy);
-      }
-      const startY = Math.max(stepTiles, Math.floor(minWY / stepTiles) * stepTiles);
-      for (let y = startY; y <= maxWY; y += stepTiles) {
-        const a = worldToScreen(minWX, y, camera, cssW, cssH);
-        const b = worldToScreen(maxWX, y, camera, cssW, cssH);
-        ctx.moveTo(a.sx, a.sy);
-        ctx.lineTo(b.sx, b.sy);
-      }
-      ctx.stroke();
-      ctx.setLineDash([]);
-    };
-
-    if (showGrid) {
-      if (camera.pxPerTile >= 6) {
-        drawGridLines(1, 'rgba(255, 255, 255, 0.09)', 0.75, false);
-        drawGridLines(10, 'rgba(251, 211, 125, 0.22)', 1.1, false);
-      } else if (camera.pxPerTile >= 1.5) {
-        drawGridLines(10, 'rgba(255, 255, 255, 0.065)', 0.7, false);
-        drawGridLines(50, 'rgba(251, 211, 125, 0.2)', 1.0, true);
-      } else {
-        drawGridLines(300, 'rgba(251, 211, 125, 0.24)', 1, true);
-      }
-    }
-
     // World map outer border (1..1500)
     const pCorner00 = worldToScreen(1, 1, camera, cssW, cssH);
     const pCorner01 = worldToScreen(1, 1500, camera, cssW, cssH);
@@ -491,131 +448,6 @@ export function TacticalMapCanvas({
     ctx.strokeStyle = 'rgba(226, 232, 240, 0.48)';
     ctx.lineWidth = camera.pxPerTile >= 3 ? 2.4 : 1.4;
     ctx.stroke();
-
-    const drawRoadPath = (road, custom = false) => {
-      if (!road || road.length < 2) return;
-      ctx.beginPath();
-      road.forEach(([x, y], i) => {
-        const p = worldToScreen(x, y, camera, cssW, cssH);
-        if (i === 0) ctx.moveTo(p.sx, p.sy);
-        else ctx.lineTo(p.sx, p.sy);
-      });
-      const roadW = Math.max(2, Math.min(9, camera.pxPerTile * 0.55));
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.strokeStyle = custom ? 'rgba(245, 198, 107, 0.36)' : 'rgba(214, 179, 118, 0.28)';
-      ctx.lineWidth = roadW + 3;
-      ctx.stroke();
-      ctx.strokeStyle = custom ? '#f5c66b' : 'rgba(229, 196, 134, 0.62)';
-      ctx.lineWidth = roadW;
-      ctx.stroke();
-    };
-
-    const drawRiverPath = (points, width = 2.4, custom = false) => {
-      if (!points || points.length < 2) return;
-      ctx.beginPath();
-      points.forEach(([x, y], i) => {
-        const p = worldToScreen(x, y, camera, cssW, cssH);
-        if (i === 0) ctx.moveTo(p.sx, p.sy);
-        else ctx.lineTo(p.sx, p.sy);
-      });
-      const rWidth = Math.max(width * 1.4, width * Math.min(3.5, Math.sqrt(camera.pxPerTile)));
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.strokeStyle = 'rgba(14, 116, 144, 0.48)';
-      ctx.lineWidth = rWidth + 3;
-      ctx.stroke();
-      ctx.strokeStyle = custom ? '#7dd3fc' : '#38bdf8';
-      ctx.lineWidth = rWidth;
-      ctx.globalAlpha = custom ? 0.92 : 0.78;
-      ctx.stroke();
-      ctx.globalAlpha = 1;
-    };
-
-    const drawRidgePath = (points, custom = false) => {
-      if (!points || points.length < 2) return;
-      ctx.beginPath();
-      points.forEach(([x, y], i) => {
-        const p = worldToScreen(x, y, camera, cssW, cssH);
-        if (i === 0) ctx.moveTo(p.sx, p.sy);
-        else ctx.lineTo(p.sx, p.sy);
-      });
-      const ridgeW = Math.max(4.5, 3.4 * Math.sqrt(camera.pxPerTile));
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.strokeStyle = 'rgba(15, 23, 42, 0.68)';
-      ctx.lineWidth = ridgeW + 4;
-      ctx.stroke();
-      ctx.strokeStyle = custom ? 'rgba(203, 213, 225, 0.78)' : 'rgba(148, 163, 184, 0.56)';
-      ctx.lineWidth = ridgeW;
-      ctx.stroke();
-      ctx.strokeStyle = 'rgba(226, 232, 240, 0.42)';
-      ctx.lineWidth = Math.max(1.2, ridgeW * 0.28);
-      ctx.stroke();
-    };
-
-    // Dirt / Trunk Roads
-    if (showBuiltinVectors) {
-      W2_TRUNK_ROADS.forEach((road) => drawRoadPath(road, false));
-    }
-    (customVectors?.roads || []).forEach((item) => drawRoadPath(item.points, true));
-
-    // Rivers & Mountain Ridges outside Wuling fine grid (inside Wuling, crisp 2x2 extracted tiles already render!)
-    const inWulingFineBox = (pts) =>
-      Array.isArray(pts) &&
-      pts.length > 0 &&
-      pts.every(([x, y]) => x <= WULING_TERRAIN_WIDTH * WULING_TERRAIN_CELL_TILES && y <= WULING_TERRAIN_HEIGHT * WULING_TERRAIN_CELL_TILES);
-
-    if (showBuiltinVectors) {
-      W2_RIVERS.forEach((river) => {
-        if (!inWulingFineBox(river.points)) drawRiverPath(river.points, river.width, false);
-      });
-    }
-    (customVectors?.rivers || []).forEach((item) => drawRiverPath(item.points, item.width || 2.4, true));
-
-    // Mountain ridges (multi-pass dark base + rock ridge spine)
-    if (showBuiltinVectors) {
-      W2_MOUNTAIN_RIDGES.forEach((ridge) => {
-        if (!inWulingFineBox(ridge.points)) drawRidgePath(ridge.points, false);
-      });
-    }
-    (customVectors?.ridges || []).forEach((item) => drawRidgePath(item.points, true));
-
-    // Live Terrain Trace Draft Polyline
-    if (traceDraft?.points?.length) {
-      const traceColor =
-        traceDraft.kind === 'river'
-          ? '#38bdf8'
-          : traceDraft.kind === 'ridge'
-          ? '#cbd5e1'
-          : '#f5c66b';
-      ctx.beginPath();
-      traceDraft.points.forEach(([x, y], i) => {
-        const p = worldToScreen(x, y, camera, cssW, cssH);
-        if (i === 0) ctx.moveTo(p.sx, p.sy);
-        else ctx.lineTo(p.sx, p.sy);
-      });
-      if (hoverWorldPt?.inBounds) {
-        const hp = worldToScreen(hoverWorldPt.x, hoverWorldPt.y, camera, cssW, cssH);
-        ctx.lineTo(hp.sx, hp.sy);
-      }
-      ctx.strokeStyle = traceColor;
-      ctx.lineWidth = 2.6;
-      ctx.setLineDash([6, 4]);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      traceDraft.points.forEach(([x, y], i) => {
-        const p = worldToScreen(x, y, camera, cssW, cssH);
-        ctx.beginPath();
-        ctx.arc(p.sx, p.sy, i === 0 ? 5 : 4, 0, Math.PI * 2);
-        ctx.fillStyle = traceColor;
-        ctx.fill();
-        ctx.strokeStyle = '#0b1018';
-        ctx.lineWidth = 1.4;
-        ctx.stroke();
-      });
-    }
 
     // Ferry dock crossings connecting A <-> center <-> B
     W2_FERRY_LINKS.forEach((link) => {
@@ -954,14 +786,10 @@ export function TacticalMapCanvas({
     hoverScreenMarkerId,
     hoverWorldPt,
     route,
-    showGrid,
     showTerrainRef,
     showVectorOverlay,
-    showBuiltinVectors,
     rasterLoaded,
     warpedOverlays,
-    customVectors,
-    traceDraft,
   ]);
 
   useEffect(() => {

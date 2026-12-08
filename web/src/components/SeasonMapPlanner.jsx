@@ -18,7 +18,6 @@ import {
   MapPinPlus,
   Minus,
   Moon,
-  PenTool,
   Plus,
   RotateCcw,
   Route,
@@ -54,29 +53,11 @@ import {
 } from '../utils/mapOverlayDb.js';
 import { loadImageFromSrc } from '../utils/warpBake.js';
 
-const CUSTOM_VECTORS_KEY = 'jeongcheol_w2_custom_vectors_v1';
-
-function loadCustomVectors() {
-  try {
-    const raw = window.localStorage.getItem(CUSTOM_VECTORS_KEY);
-    if (!raw) return { rivers: [], ridges: [], roads: [] };
-    const parsed = JSON.parse(raw);
-    return {
-      rivers: Array.isArray(parsed?.rivers) ? parsed.rivers : [],
-      ridges: Array.isArray(parsed?.ridges) ? parsed.ridges : [],
-      roads: Array.isArray(parsed?.roads) ? parsed.roads : [],
-    };
-  } catch {
-    return { rivers: [], ridges: [], roads: [] };
-  }
-}
-
 const TOOL_MODES = [
   { id: 'end', label: '목표 찍기', color: '#f5c66b' },
   { id: 'start', label: '출발 찍기', color: '#34d399' },
   { id: 'waypoint', label: '우회 경유점', color: '#38bdf8' },
   { id: 'add-marker', label: '거점 기입 (+)', color: '#a78bfa' },
-  { id: 'trace', label: '선 따기 (강·산·길)', color: '#7dd3fc' },
 ];
 
 const MAP_CAMERA_PRESETS = [
@@ -180,10 +161,8 @@ export function SeasonMapPlanner({
   const [toolMode, setToolMode] = useState('end');
   const [camera, setCamera] = useState({ cx: 215, cy: 165, pxPerTile: 2.2 });
   const [jumpCoordText, setJumpCoordText] = useState('');
-  const [showGrid, setShowGrid] = useState(true);
   const [showTerrainRef, setShowTerrainRef] = useState(false);
   const [showVectorOverlay, setShowVectorOverlay] = useState(true);
-  const [showBuiltinVectors, setShowBuiltinVectors] = useState(true);
   const [visibleTypes, setVisibleTypes] = useState({
     city: true,
     gate: true,
@@ -197,13 +176,10 @@ export function SeasonMapPlanner({
   const [hoverInfo, setHoverInfo] = useState(null);
   const [copiedNotice, setCopiedNotice] = useState(false);
 
-  // 4점 호모그래피 스샷 보정 레이어 & 직접 선 따기 벡터 상태
+  // 4점 호모그래피 스샷 보정 레이어 상태
   const [calibratorOpen, setCalibratorOpen] = useState(false);
   const [warpedOverlays, setWarpedOverlays] = useState([]);
   const [showOverlayPanel, setShowOverlayPanel] = useState(false);
-  const [customVectors, setCustomVectors] = useState(loadCustomVectors);
-  const [traceDraft, setTraceDraft] = useState({ kind: 'river', points: [] });
-  const [traceCopied, setTraceCopied] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -220,7 +196,6 @@ export function SeasonMapPlanner({
       }
       if (!cancelled && hydrated.length > 0) {
         setWarpedOverlays(hydrated);
-        setShowBuiltinVectors(false);
         return;
       }
       // IndexedDB에 사용자 보정본이 없으면 기본 내장 무릉 33장 참고 레이어를 비표시(필요 시 토글)로 등록
@@ -249,7 +224,6 @@ export function SeasonMapPlanner({
               createdAt: 0,
             },
           ]);
-          setShowBuiltinVectors(true);
         }
       } catch {
         // ignore if static asset missing
@@ -259,14 +233,6 @@ export function SeasonMapPlanner({
       cancelled = true;
     };
   }, []);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(CUSTOM_VECTORS_KEY, JSON.stringify(customVectors));
-    } catch {
-      // ignore quota failure
-    }
-  }, [customVectors]);
 
   // 신규 거점 기입 / 일괄 가져오기 상태
   const [showMarkerPanel, setShowMarkerPanel] = useState(false);
@@ -330,12 +296,7 @@ export function SeasonMapPlanner({
   );
 
   const applyCoordinatePick = (pt) => {
-    if (toolMode === 'trace') {
-      setTraceDraft((prev) => ({
-        ...prev,
-        points: [...prev.points, [pt.x, pt.y]],
-      }));
-    } else if (toolMode === 'start') {
+    if (toolMode === 'start') {
       patchPlan({ start: pt });
     } else if (toolMode === 'waypoint') {
       patchPlan({ waypoints: [...(roadPlan.waypoints || []), pt] });
@@ -350,7 +311,6 @@ export function SeasonMapPlanner({
   const handleApplyOverlayRecord = async (record) => {
     setWarpedOverlays((prev) => [...prev, record]);
     setShowOverlayPanel(true);
-    setShowBuiltinVectors(false);
     const { image: _img, ...persistable } = record;
     await saveWarpedOverlayToDb(persistable);
     const maxSpan = Math.max(record.spanU || 180, record.spanV || 180);
@@ -391,31 +351,6 @@ export function SeasonMapPlanner({
   const handleDeleteOverlay = async (id) => {
     setWarpedOverlays((prev) => prev.filter((ov) => ov.id !== id));
     await deleteWarpedOverlayFromDb(id);
-  };
-
-  const handleCommitTrace = () => {
-    if (traceDraft.points.length < 2) return;
-    const id = `custom-${traceDraft.kind}-${Date.now()}`;
-    setCustomVectors((prev) => {
-      if (traceDraft.kind === 'river') {
-        return { ...prev, rivers: [...prev.rivers, { id, width: 2.5, points: traceDraft.points }] };
-      }
-      if (traceDraft.kind === 'ridge') {
-        return { ...prev, ridges: [...prev.ridges, { id, points: traceDraft.points }] };
-      }
-      return { ...prev, roads: [...prev.roads, { id, points: traceDraft.points }] };
-    });
-    setTraceDraft((prev) => ({ ...prev, points: [] }));
-  };
-
-  const handleCopyCustomVectors = async () => {
-    try {
-      await navigator.clipboard.writeText(JSON.stringify(customVectors, null, 2));
-      setTraceCopied(true);
-      setTimeout(() => setTraceCopied(false), 1800);
-    } catch {
-      // ignore clipboard errors
-    }
   };
 
   const handleSwapEndpoints = () => {
@@ -622,13 +557,6 @@ export function SeasonMapPlanner({
             ))}
             <button
               type="button"
-              className={`chip ${showGrid ? 'active' : ''}`}
-              onClick={() => setShowGrid((prev) => !prev)}
-            >
-              타일 격자
-            </button>
-            <button
-              type="button"
               className={`chip ${showTerrainRef ? 'active' : ''}`}
               title="저배율 배경 지형 사진 참고 레이어 켜기/끄기"
               onClick={() => setShowTerrainRef((prev) => !prev)}
@@ -643,14 +571,6 @@ export function SeasonMapPlanner({
               onClick={() => setShowVectorOverlay((prev) => !prev)}
             >
               권역 경계
-            </button>
-            <button
-              type="button"
-              className={`chip ${showBuiltinVectors ? 'active' : ''}`}
-              title="임시 참고용 강줄기·산맥·흙길 선 켜기/끄기"
-              onClick={() => setShowBuiltinVectors((prev) => !prev)}
-            >
-              참고 지형선
             </button>
             <button
               type="button"
@@ -779,6 +699,28 @@ export function SeasonMapPlanner({
                 {mode.label}
               </button>
             ))}
+            {(roadPlan.waypoints || []).length > 0 && (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  title="마지막 우회 경유점 1개 취소"
+                  onClick={() =>
+                    patchPlan({ waypoints: (roadPlan.waypoints || []).slice(0, -1) })
+                  }
+                >
+                  <Undo2 size={12} /> 경유점 되돌리기
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger-ghost btn-sm"
+                  title="찍은 우회 경유점 전체 삭제"
+                  onClick={() => patchPlan({ waypoints: [] })}
+                >
+                  <Trash2 size={12} /> 경유점 삭제 ({(roadPlan.waypoints || []).length})
+                </button>
+              </>
+            )}
           </div>
 
           <div className="dtp-compact-bar">
@@ -824,81 +766,6 @@ export function SeasonMapPlanner({
             </button>
           </div>
         </div>
-
-        {/* 선 따기 (강 / 산맥 / 흙길) 보조 바 */}
-        {toolMode === 'trace' && (
-          <div className="trace-toolbar">
-            <div className="chip-row">
-              <span className="tiny muted" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                <PenTool size={12} /> 지형선 직접 따기:
-              </span>
-              {[
-                { id: 'river', label: '강줄기' },
-                { id: 'ridge', label: '산맥 능선' },
-                { id: 'road', label: '모래 흙길' },
-              ].map((kind) => (
-                <button
-                  key={kind.id}
-                  type="button"
-                  className={`chip ${traceDraft.kind === kind.id ? 'active' : ''}`}
-                  onClick={() => setTraceDraft((prev) => ({ ...prev, kind: kind.id }))}
-                >
-                  {kind.label}
-                </button>
-              ))}
-            </div>
-            <div className="chip-row">
-              <span className="tiny muted num">찍은 점 {traceDraft.points.length}개</span>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                disabled={traceDraft.points.length === 0}
-                onClick={() =>
-                  setTraceDraft((prev) => ({ ...prev, points: prev.points.slice(0, -1) }))
-                }
-              >
-                <Undo2 size={12} /> 점 되돌리기
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                disabled={traceDraft.points.length < 2}
-                onClick={handleCommitTrace}
-              >
-                선 저장
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                disabled={traceDraft.points.length === 0}
-                onClick={() => setTraceDraft((prev) => ({ ...prev, points: [] }))}
-              >
-                취소
-              </button>
-              {(customVectors.rivers.length > 0 ||
-                customVectors.ridges.length > 0 ||
-                customVectors.roads.length > 0) && (
-                <>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={handleCopyCustomVectors}
-                  >
-                    {traceCopied ? <Check size={12} /> : <Copy size={12} />}
-                    {traceCopied ? 'JSON 복사됨' : '좌표 JSON 복사'}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-danger-ghost btn-sm"
-                    onClick={() => setCustomVectors({ rivers: [], ridges: [], roads: [] })}
-                  >
-                    따온 선 전체 삭제
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
-        )}
 
         {/* 4점 보정된 1:1 스샷 레이어 관리 바 */}
         {showOverlayPanel && warpedOverlays.length > 0 && (
@@ -962,13 +829,9 @@ export function SeasonMapPlanner({
           onSelectMarker={(mk) => setSelectedMarkerId(mk.id)}
           route={{ ...route, hasRoute: hasValidEndpoints }}
           toolMode={toolMode}
-          showGrid={showGrid}
           showTerrainRef={showTerrainRef}
           showVectorOverlay={showVectorOverlay}
-          showBuiltinVectors={showBuiltinVectors}
           warpedOverlays={warpedOverlays}
-          customVectors={customVectors}
-          traceDraft={toolMode === 'trace' ? traceDraft : null}
           onCanvasClickWorld={applyCoordinatePick}
           onHoverWorld={setHoverInfo}
         />
