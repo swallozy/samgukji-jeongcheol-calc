@@ -46,20 +46,6 @@ test('encodeShareState compresses payload with z. prefix and decodes safely with
         scheduledAt: 1796628800000,
       },
     ],
-    roadPlan: {
-      start: { x: 235, y: 582 },
-      end: { x: 740, y: 745 },
-      waypoints: [{ x: 400, y: 650 }],
-      completedTiles: 10,
-      moveSecondsPerTile: 8,
-      occupySecondsPerTile: 180,
-      pacingMode: 'sequential',
-      customSecondsPerTile: 188,
-      lanes: 1,
-      nightPenaltyEnabled: true,
-      autoTerrainAvoidance: true,
-      useLiveDeparture: true,
-    },
   };
 
   const encoded = encodeShareState(state);
@@ -70,7 +56,7 @@ test('encodeShareState compresses payload with z. prefix and decodes safely with
   assert.equal(decoded.activeTab, 'timeline');
   assert.equal(decoded.baseHourlyRate, 160);
   assert.equal(decoded.events.length, 2);
-  assert.equal(decoded.roadPlan.waypoints[0].x, 400);
+  assert.equal(decoded.events[1].presetId, 'gate-11');
 
   // Oversized / malformed payload rejection
   assert.equal(decodeShareState('invalid-garbage'), null);
@@ -78,14 +64,13 @@ test('encodeShareState compresses payload with z. prefix and decodes safely with
   assert.equal(decodeShareState('a'.repeat(40000)), null);
 });
 
-test('decodeShareState clamps out-of-bounds coordinates and production rates', () => {
+test('decodeShareState clamps out-of-bounds cap and production rates', () => {
   const rawPayload = Buffer.from(
     JSON.stringify({
       v: 1,
       tab: 'invalid_tab',
       hr: 999,
       cap: -50,
-      rp: { s: [-10, 9999], e: [1500, 1] },
     })
   ).toString('base64url');
 
@@ -93,6 +78,4 @@ test('decodeShareState clamps out-of-bounds coordinates and production rates', (
   assert.equal(decoded.activeTab, 'single');
   assert.equal(decoded.baseHourlyRate, 160);
   assert.equal(decoded.cap, 1);
-  assert.equal(decoded.roadPlan.start.x, 1);
-  assert.equal(decoded.roadPlan.start.y, 1500);
 });

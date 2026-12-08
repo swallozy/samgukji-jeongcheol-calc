@@ -1,4 +1,4 @@
-import { DEFAULT_ROAD_TIMING, SEASON_META } from '@jeongcheol/core';
+import { SEASON_META } from '@jeongcheol/core';
 
 export const THEME_STORAGE_KEY = 'samgukji-w2-calc:theme:v1';
 export const PRESETS_STORAGE_KEY = 'samgukji-w2-calc:presets:v1';
@@ -117,23 +117,6 @@ export function extractPresetSnapshot(state) {
     boosts: Array.isArray(state.boosts) ? state.boosts.slice(0, 30) : [],
     singleTarget: state.singleTarget ? { ...state.singleTarget } : undefined,
     events: Array.isArray(state.events) ? state.events.slice(0, 60) : [],
-    roadPlan: state.roadPlan
-      ? {
-          start: { ...state.roadPlan.start },
-          end: { ...state.roadPlan.end },
-          waypoints: Array.isArray(state.roadPlan.waypoints)
-            ? state.roadPlan.waypoints.slice(0, 30)
-            : [],
-          completedTiles: Number(state.roadPlan.completedTiles) || 0,
-          moveSecondsPerTile:
-            Number(state.roadPlan.moveSecondsPerTile) || DEFAULT_ROAD_TIMING.moveSecondsPerTile,
-          occupySecondsPerTile:
-            Number(state.roadPlan.occupySecondsPerTile) || DEFAULT_ROAD_TIMING.occupySecondsPerTile,
-          pacingMode: state.roadPlan.pacingMode || 'sequential',
-          customSecondsPerTile: Number(state.roadPlan.customSecondsPerTile) || 188,
-          useLiveDeparture: state.roadPlan.useLiveDeparture !== false,
-        }
-      : undefined,
   };
 }
 
@@ -164,14 +147,5 @@ export function materializePresetState(preset, freshState, nowMs = Date.now()) {
     singleTargetTimeMs: roundedNow + 3 * 3600000,
     targetCheckTimeMs: roundedNow + 24 * 3600000,
     events: resolvedEvents,
-    roadPlan: snap.roadPlan
-      ? {
-          ...freshState.roadPlan,
-          ...snap.roadPlan,
-          departureAtMs: roundedNow,
-          lanes: 1,
-          nightPenaltyEnabled: true,
-        }
-      : freshState.roadPlan,
   };
 }

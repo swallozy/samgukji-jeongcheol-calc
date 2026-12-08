@@ -6,10 +6,8 @@ import {
   CalendarRange,
   Check,
   Link2,
-  Lock,
   Moon,
   RotateCcw,
-  Route,
   Shield,
   Sun,
 } from 'lucide-react';
@@ -21,14 +19,12 @@ import {
   calculateStockAtTime,
   calculateTargetReach,
   computeAutoEtaSchedule,
-  DEFAULT_ROAD_TIMING,
   findEarliestAffordableTime,
   LEVEL_BRACKET_PENALTIES,
   resolveLiveAnchorStock,
   SEASON_META,
   SIEGE_TARGET_PRESETS,
   simulateTimeline,
-  W2_VERIFIED_MARKERS,
 } from '@jeongcheol/core';
 import { StatusPanel } from './components/StatusPanel.jsx';
 import { IronworksPlanner } from './components/IronworksPlanner.jsx';
@@ -36,7 +32,6 @@ import { QuickCalculator } from './components/QuickCalculator.jsx';
 import { TimelinePlanner } from './components/TimelinePlanner.jsx';
 import { ShareSummaryCard } from './components/ShareSummaryCard.jsx';
 import { ReferenceModal } from './components/ReferenceModal.jsx';
-import { SeasonMapPlanner } from './components/SeasonMapPlanner.jsx';
 import { PresetDropdown } from './components/PresetDropdown.jsx';
 import { decodeShareState, encodeShareState } from './utils/shareLink.js';
 import {
@@ -93,23 +88,6 @@ function createInitialState(nowMs = Date.now()) {
     },
     singleTargetTimeMs: roundedNow + 3 * 3600000,
     events: [],
-    roadPlan: {
-      start: { x: '', y: '' },
-      waypoints: [],
-      end: { x: '', y: '' },
-      completedTiles: 0,
-      moveSecondsPerTile: DEFAULT_ROAD_TIMING.moveSecondsPerTile,
-      occupySecondsPerTile: DEFAULT_ROAD_TIMING.occupySecondsPerTile,
-      pacingMode: 'sequential',
-      customSecondsPerTile:
-        DEFAULT_ROAD_TIMING.moveSecondsPerTile + DEFAULT_ROAD_TIMING.occupySecondsPerTile,
-      nightPenaltyEnabled: true,
-      autoTerrainAvoidance: true,
-      useLiveDeparture: true,
-      departureAtMs: roundedNow,
-      lanes: 1,
-    },
-    mapMarkers: W2_VERIFIED_MARKERS.map((m) => ({ ...m })),
   };
 }
 
@@ -201,7 +179,7 @@ function normalizeLoadedState(parsed, fresh) {
         : fresh.allianceName,
     routeName:
       typeof parsed.routeName === 'string' ? parsed.routeName.slice(0, 60) : fresh.routeName,
-    activeTab: ['single', 'timeline', 'map'].includes(parsed.activeTab)
+    activeTab: ['single', 'timeline'].includes(parsed.activeTab)
       ? parsed.activeTab
       : fresh.activeTab,
     baseHourlyRate: Number.isFinite(Number(parsed.baseHourlyRate))
@@ -226,36 +204,6 @@ function normalizeLoadedState(parsed, fresh) {
     singleTargetTimeMs,
     targetCheckTimeMs,
     rules: normalizedRules,
-    roadPlan: parsed.roadPlan
-      ? {
-          ...fresh.roadPlan,
-          ...parsed.roadPlan,
-          lanes: 1,
-          nightPenaltyEnabled: true,
-          start: parsed.roadPlan.start
-            ? { ...fresh.roadPlan.start, ...parsed.roadPlan.start }
-            : fresh.roadPlan.start,
-          end: parsed.roadPlan.end
-            ? { ...fresh.roadPlan.end, ...parsed.roadPlan.end }
-            : fresh.roadPlan.end,
-          waypoints: Array.isArray(parsed.roadPlan.waypoints)
-            ? parsed.roadPlan.waypoints.slice(0, 30)
-            : fresh.roadPlan.waypoints,
-        }
-      : fresh.roadPlan,
-    mapMarkers: (() => {
-      if (!Array.isArray(parsed.mapMarkers)) return fresh.mapMarkers;
-      const hasOnlyLegacyDefaults =
-        parsed.mapMarkers.length <= 5 &&
-        !parsed.mapMarkers.some((m) => m?.id === 'mk-wuling-wuyang') &&
-        parsed.mapMarkers.every((m) => String(m?.id || '').startsWith('mk-'));
-      if (!hasOnlyLegacyDefaults) return parsed.mapMarkers.slice(0, 200);
-      const byId = new Map(parsed.mapMarkers.map((m) => [m.id, m]));
-      return W2_VERIFIED_MARKERS.map((def) => {
-        const prev = byId.get(def.id);
-        return prev ? { ...def, owned: Boolean(prev.owned) } : { ...def };
-      });
-    })(),
   };
 }
 
@@ -850,7 +798,7 @@ export function App() {
       window.history.replaceState({}, '', window.location.pathname);
     }
     const materialized = materializePresetState(preset, createInitialState(now), now);
-    const keepTab = ['single', 'timeline', 'map'].includes(state.activeTab) ? state.activeTab : 'single';
+    const keepTab = ['single', 'timeline'].includes(state.activeTab) ? state.activeTab : 'single';
     setState(normalizeLoadedState({ ...materialized, activeTab: keepTab }, createInitialState(now)));
   };
 
@@ -1106,120 +1054,59 @@ export function App() {
             <CalendarRange size={16} />
             정철 소모 타임라인 ({simulation.steps.length})
           </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={state.activeTab === 'map'}
-            className={`tab-btn ${state.activeTab === 'map' ? 'active' : ''}`}
-            onClick={() => updateState({ activeTab: 'map' })}
-          >
-            <Route size={16} />
-            길작 · 도착 시간 계산
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-disabled="true"
-            disabled
-            className="tab-btn"
-            title="W2 시즌 지도는 전체 지형·거점 데이터 정비 후 열릴 예정입니다 (현재 미개발 잠금)"
-            style={{ opacity: 0.55, cursor: 'not-allowed' }}
-          >
-            <Lock size={14} />
-            W2 시즌 지도
-            <span className="badge badge-muted" style={{ fontSize: '10.5px', padding: '1px 6px' }}>
-              미개발
-            </span>
-          </button>
         </div>
       </div>
 
-      {state.activeTab === 'map' ? (
-        <div style={{ marginTop: '16px' }}>
-          <SeasonMapPlanner
-            mapLocked
-            theme={theme}
-            allianceName={state.allianceName}
-            baseTimeMs={effectiveBaseTimeMs}
-            roadPlan={state.roadPlan}
-            onRoadPlanChange={(roadPlan) => updateState({ roadPlan })}
-            mapMarkers={state.mapMarkers}
-            onMapMarkersChange={(mapMarkers) => updateState({ mapMarkers })}
-            singleResult={singleResult}
-            onApplyArrivalToSingleSiege={(arrivalMs) =>
-              updateState({
-                activeTab: 'single',
-                singleTargetTimeMs: Math.max(
-                  effectiveBaseTimeMs,
-                  Math.ceil(arrivalMs / 60000) * 60000
-                ),
-              })
-            }
-            onApplyMarkerToSiege={({ presetId, name }) =>
-              updateState({
-                activeTab: 'single',
-                singleTarget: {
-                  ...state.singleTarget,
-                  presetId,
-                  name,
-                  customBaseCost: '',
-                },
-              })
-            }
-          />
+      <main className="workspace-grid">
+        <div>
+          {state.activeTab === 'single' ? (
+            <QuickCalculator
+              baseTimeMs={effectiveBaseTimeMs}
+              cap={state.cap}
+              rules={state.rules}
+              target={state.singleTarget}
+              onTargetChange={(singleTarget) => updateState({ singleTarget })}
+              targetTimeMs={safeSingleTargetTimeMs}
+              onTargetTimeChange={(singleTargetTimeMs) =>
+                updateState({ singleTargetTimeMs: Math.max(effectiveBaseTimeMs, singleTargetTimeMs) })
+              }
+              result={singleResult}
+              onAddToTimeline={handleAddEvent}
+              onRecordConsumption={handleRecordConsumption}
+            />
+          ) : (
+            <TimelinePlanner
+              baseTimeMs={effectiveBaseTimeMs}
+              routeName={state.routeName}
+              onRouteNameChange={(routeName) => updateState({ routeName })}
+              events={state.events}
+              simulation={simulation}
+              rules={state.rules}
+              onAddEvent={handleAddEvent}
+              onUpdateEvent={handleUpdateEvent}
+              onMoveEvent={handleMoveEvent}
+              onRemoveEvent={handleRemoveEvent}
+              onAutoScheduleEta={handleAutoScheduleEta}
+              onSortEventsByTime={handleSortEventsByTime}
+              onRecordStepConsumption={handleRecordStepConsumption}
+              onLoadSample={handleLoadSample}
+              onClearAll={() => updateState({ events: [] })}
+            />
+          )}
         </div>
-      ) : (
-        <main className="workspace-grid">
-          <div>
-            {state.activeTab === 'single' ? (
-              <QuickCalculator
-                baseTimeMs={effectiveBaseTimeMs}
-                cap={state.cap}
-                rules={state.rules}
-                target={state.singleTarget}
-                onTargetChange={(singleTarget) => updateState({ singleTarget })}
-                targetTimeMs={safeSingleTargetTimeMs}
-                onTargetTimeChange={(singleTargetTimeMs) =>
-                  updateState({ singleTargetTimeMs: Math.max(effectiveBaseTimeMs, singleTargetTimeMs) })
-                }
-                result={singleResult}
-                onAddToTimeline={handleAddEvent}
-                onRecordConsumption={handleRecordConsumption}
-              />
-            ) : (
-              <TimelinePlanner
-                baseTimeMs={effectiveBaseTimeMs}
-                routeName={state.routeName}
-                onRouteNameChange={(routeName) => updateState({ routeName })}
-                events={state.events}
-                simulation={simulation}
-                rules={state.rules}
-                onAddEvent={handleAddEvent}
-                onUpdateEvent={handleUpdateEvent}
-                onMoveEvent={handleMoveEvent}
-                onRemoveEvent={handleRemoveEvent}
-                onAutoScheduleEta={handleAutoScheduleEta}
-                onSortEventsByTime={handleSortEventsByTime}
-                onRecordStepConsumption={handleRecordStepConsumption}
-                onLoadSample={handleLoadSample}
-                onClearAll={() => updateState({ events: [] })}
-              />
-            )}
-          </div>
 
-          <ShareSummaryCard
-            theme={theme}
-            activeTab={state.activeTab}
-            allianceName={state.allianceName}
-            routeName={state.routeName}
-            baseTimeMs={effectiveBaseTimeMs}
-            currentStock={effectiveCurrentStock}
-            cap={state.cap}
-            singleResult={singleResult}
-            simulation={simulation}
-          />
-        </main>
-      )}
+        <ShareSummaryCard
+          theme={theme}
+          activeTab={state.activeTab}
+          allianceName={state.allianceName}
+          routeName={state.routeName}
+          baseTimeMs={effectiveBaseTimeMs}
+          currentStock={effectiveCurrentStock}
+          cap={state.cap}
+          singleResult={singleResult}
+          simulation={simulation}
+        />
+      </main>
 
       <ReferenceModal
         open={refOpen}

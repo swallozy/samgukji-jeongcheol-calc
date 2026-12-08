@@ -5,39 +5,17 @@ import {
   IRONWORKS_LEVELS,
   SEASON_META,
   SIEGE_TARGET_PRESETS,
-  W2_MAP_META,
-  W2_TERRAIN_ZONES,
-  W2_VERIFIED_MARKERS,
   alignToTickGrid,
-  applyHomography,
-  buildRouteTileTicks,
-  calculateRoadRoute,
   calculateSiegeCost,
   calculateSingleSiege,
   calculateStockAtTime,
   calculateTargetReach,
   computeAutoEtaSchedule,
-  computeCleanHudWeight,
-  computeWarpedUVBounds,
-  describeW2TerrainAt,
-  findNearestW2Region,
   formatFullDateTimeKST,
-  formatRoadDuration,
-  getCameraShotUVFootprint,
-  getWulingFineTerrainAt,
-  imagePixelToWorld,
-  parseCaptureFilenameCoords,
-  parseMapMarkersText,
-  planRegionCaptureGrid,
   resolveLiveAnchorStock,
   simulateTimeline,
-  solveAffineTransform,
-  solveHomography,
-  uvToWorld,
   formatTimelineSummary,
   formatDuration,
-  worldToImagePixel,
-  worldToUV,
 } from '../src/index.js';
 
 const BASE_TIME = Date.parse('2026-11-24T12:00:00+09:00');
@@ -547,123 +525,6 @@ test('discrete 5-minute tick forecast aligns stockAtTime, targetReach, singleSie
   assert.equal(singleAt15.canAffordAtTarget, true);
 });
 
-test('W2 diamond map coordinate projection and road-tile route ETA match verified map geometry', () => {
-  // 4개 꼭짓점 확인: L(1,1), T(1,1500), R(1500,1500), B(1500,1)
-  const left = worldToImagePixel(1, 1);
-  const right = worldToImagePixel(1500, 1500);
-  const top = worldToImagePixel(1, 1500);
-  const bottom = worldToImagePixel(1500, 1);
-
-  assert.ok(left.px < right.px && Math.abs(left.py - right.py) < 0.01);
-  assert.ok(top.py < bottom.py && Math.abs(top.px - bottom.px) < 0.01);
-
-  // 역변환 라운드트립: 의도 핀(243, 652) & (100, 100)
-  const yidu = worldToImagePixel(243, 652);
-  const roundtrip = imagePixelToWorld(yidu.px, yidu.py);
-  assert.equal(roundtrip.x, 243);
-  assert.equal(roundtrip.y, 652);
-  assert.equal(roundtrip.inBounds, true);
-  assert.equal(findNearestW2Region(750, 750).name, '남군');
-  assert.equal(W2_MAP_META.maxCoord, 1500);
-
-  // 순차 길작 (야간 미적용): 10칸(이동 8초 + 점령 3분 = 188초/칸) => 1880초 = 31분 20초
-  const route = calculateRoadRoute({
-    start: { x: 243, y: 652 },
-    end: { x: 253, y: 658 }, // max(|10|, |6|) = 10칸
-    pacingMode: 'sequential',
-    moveSecondsPerTile: 8,
-    occupySecondsPerTile: 180,
-    nightPenaltyEnabled: false,
-    baseTime: BASE_TIME,
-    targetReadyTime: BASE_TIME + 45 * 60000,
-  });
-  assert.equal(route.remainingTiles, 10);
-  assert.equal(route.secondsPerTile, 188);
-  assert.equal(route.totalDurationMs, 1880 * 1000);
-  assert.equal(formatRoadDuration(route.totalDurationMs), '31분 20초');
-  assert.equal(route.canFinishBeforeTarget, true);
-
-  // 야간 패널티(02:00~09:00 3배 = 550초/칸, 주간 190초/칸) 실측 검증:
-  // 16:00 출발 287칸 -> 11/26 11:43:45 도착 (총 19시간 43분 45초)
-  const nightStart = Date.parse('2026-11-25T16:00:00+09:00');
-  const nightRoute = calculateRoadRoute({
-    start: { x: 235, y: 582 },
-    end: { x: 59, y: 741 },
-    completedTiles: 0,
-    moveSecondsPerTile: 10,
-    occupySecondsPerTile: 180,
-    pacingMode: 'sequential',
-    nightPenaltyEnabled: true,
-    baseTime: nightStart + 287 * 0, // anchor at 16:00
-  });
-  // Make custom route with exact 287 tiles: (235,582) -> (235, 582+287=869)
-  const exact287 = calculateRoadRoute({
-    start: { x: 235, y: 582 },
-    end: { x: 235, y: 869 }, // 287 tiles
-    moveSecondsPerTile: 10,
-    occupySecondsPerTile: 180,
-    pacingMode: 'sequential',
-    nightPenaltyEnabled: true,
-    baseTime: nightStart,
-  });
-  assert.equal(exact287.remainingTiles, 287);
-  assert.equal(exact287.nightSecondsPerTile, 550);
-  assert.equal(exact287.crossesNightWindow, true);
-  assert.equal(exact287.estimatedFinishMs, Date.parse('2026-11-26T11:43:45+09:00'));
-  assert.equal(nightRoute.remainingTiles, 176);
-
-  // 10칸 단위 경로 눈금 & 일괄 마커 파싱 검증
-  const ticks = buildRouteTileTicks(
-    [
-      { x: 100, y: 100 },
-      { x: 125, y: 110 },
-    ],
-    10
-  );
-  assert.equal(ticks.length, 2);
-  assert.equal(ticks[0].tileIndex, 10);
-  assert.equal(ticks[1].tileIndex, 20);
-
-  const parsedMarkers = parseMapMarkersText('이릉, 성지, 5렙, 240, 660\n남군 동관문, 관문, 11관문, 920, 740\n요충지A, 요충지, 59, 741');
-  assert.equal(parsedMarkers.length, 3);
-  assert.equal(parsedMarkers[0].type, 'city');
-  assert.equal(parsedMarkers[0].level, 5);
-  assert.equal(parsedMarkers[1].type, 'gate');
-  assert.equal(parsedMarkers[2].type, 'keypoint');
-  assert.equal(W2_TERRAIN_ZONES.length, 16);
-  assert.ok(W2_VERIFIED_MARKERS.length >= 4);
-
-  // 경유지(우회) + 완료 타일 차감 + 2방향 맞길작 테스트
-  const detour = calculateRoadRoute({
-    start: { x: 100, y: 100 },
-    waypoints: [{ x: 110, y: 100 }],
-    end: { x: 110, y: 115 }, // 10 + 15 = 25칸 (직선 15칸, 우회 +10칸)
-    completedTiles: 5, // 남은 타일 20칸
-    lanes: 2, // 2방향 동시 길작 -> 10칸 분량
-    pacingMode: 'march_only',
-    moveSecondsPerTile: 8,
-    baseTime: BASE_TIME,
-  });
-  assert.equal(detour.rawTotalTiles, 25);
-  assert.equal(detour.detourTiles, 10);
-  assert.equal(detour.remainingTiles, 20);
-  assert.equal(detour.effectiveTiles, 10);
-  assert.equal(formatRoadDuration(detour.totalDurationMs), '1분 20초');
-
-  // 산·강 자동 우회(A*) 길찾기 검증: 의도 고시(235,582) -> 남군 중심(740,745)
-  const autoDetour = calculateRoadRoute({
-    start: { x: 235, y: 582 },
-    end: { x: 740, y: 745 },
-    avoidTerrain: true,
-    nightPenaltyEnabled: false,
-    baseTime: BASE_TIME,
-  });
-  assert.equal(autoDetour.avoidTerrain, true);
-  assert.ok(autoDetour.autoDetourWaypoints.length > 0);
-  assert.ok(autoDetour.rawTotalTiles >= autoDetour.directTiles);
-  assert.ok(autoDetour.points.length >= 3);
-});
-
 test('ALLIANCE_ACTION_COSTS and standalone alliance action calculation match W2 confirmed values', () => {
   const garrison = ALLIANCE_ACTION_COSTS.find((a) => a.id === 'action-garrison');
   const invincible = ALLIANCE_ACTION_COSTS.find((a) => a.id === 'action-invincible');
@@ -700,103 +561,4 @@ test('ALLIANCE_ACTION_COSTS and standalone alliance action calculation match W2 
   assert.ok(formattedFull.includes('2026'));
   assert.ok(formattedFull.includes('12'));
   assert.ok(formattedFull.includes('07'));
-});
-
-test('solveHomography recovers 3D perspective tilted world coords accurately and rejects collinear triples', () => {
-  // Ground-truth projective camera mapping world (wx, wy) -> screen (sx, sy)
-  const trueWorldToScreen = [
-    1.8, 1.5, 180,
-    0.7, -0.95, 520,
-    -0.0004, 0.0012, 1,
-  ];
-  const worldAnchors = [
-    { x: 46, y: 49 },   // 무양
-    { x: 145, y: 94 },  // 천릉성
-    { x: 112, y: 7 },   // 남부 부두
-    { x: 87, y: 158 },  // 적사
-  ];
-  const srcPts = worldAnchors.map((w) => {
-    const p = applyHomography(trueWorldToScreen, w.x, w.y);
-    return { x: p.x, y: p.y };
-  });
-
-  const solved = solveHomography(srcPts, worldAnchors);
-  assert.equal(solved.ok, true);
-  assert.ok(solved.maxError < 1e-6);
-
-  // Check unseen interior test coordinate (117, 26)
-  const dockScreen = applyHomography(trueWorldToScreen, 117, 26);
-  const recovered = applyHomography(solved.H, dockScreen.x, dockScreen.y);
-  assert.ok(Math.abs(recovered.x - 117) < 1e-5);
-  assert.ok(Math.abs(recovered.y - 26) < 1e-5);
-
-  // Verify UV roundtrip & bounds helper
-  const bounds = computeWarpedUVBounds(solved.H, 1280, 720);
-  assert.equal(bounds.ok, true);
-  assert.ok(bounds.spanU > 10 && bounds.spanV > 10);
-  const uv = worldToUV(145, 94);
-  const rt = uvToWorld(uv.u, uv.v);
-  assert.equal(rt.wx, 145);
-  assert.equal(rt.wy, 94);
-
-  // Collinear guard
-  const collinear = solveHomography(
-    [
-      { x: 0, y: 0 },
-      { x: 100, y: 100 },
-      { x: 200, y: 200 },
-      { x: 300, y: 50 },
-    ],
-    worldAnchors,
-  );
-  assert.equal(collinear.ok, false);
-
-  // 3-point & 4-point Affine transform recovery (distortion-free, preserves parallel grid)
-  const affPts = [
-    { x: 46, y: 49 },
-    { x: 145, y: 94 },
-    { x: 87, y: 158 },
-  ];
-  const affSrc = affPts.map((w) => ({
-    x: 120 + 2.1 * w.x + 1.8 * w.y,
-    y: 420 + 0.9 * w.x - 1.1 * w.y,
-  }));
-  const affSolved = solveAffineTransform(affSrc, affPts);
-  assert.equal(affSolved.ok, true);
-  assert.ok(affSolved.maxError < 1e-6);
-  const affBounds = computeWarpedUVBounds(affSolved.H, 1280, 720);
-  assert.equal(affBounds.ok, true);
-  assert.equal(affBounds.severePinch, false);
-});
-
-test('cameraModel parses filenames, masks HUD edges, and plans Wuling zigzag capture grid', () => {
-  assert.deepEqual(parseCaptureFilenameCoords('46_49.png'), { x: 46, y: 49 });
-  assert.deepEqual(parseCaptureFilenameCoords('wuling_145-94.jpg'), { x: 145, y: 94 });
-  assert.equal(parseCaptureFilenameCoords('random_screenshot.png'), null);
-
-  assert.equal(computeCleanHudWeight(0.5, 0.5) > 0.9, true);
-  assert.equal(computeCleanHudWeight(0.02, 0.5), 0); // left HUD clipped
-  assert.equal(computeCleanHudWeight(0.95, 0.5), 0); // right hero portraits clipped
-
-  const fp = getCameraShotUVFootprint(46, 49);
-  assert.ok(fp.spanU > 150 && fp.spanV > 60);
-
-  const grid = planRegionCaptureGrid('wuling');
-  assert.ok(grid.length >= 15 && grid.length <= 40);
-  assert.ok(grid.every((pt) => pt.x >= 20 && pt.y >= 20 && pt.filename === `${pt.x}_${pt.y}.png`));
-});
-
-test('Wuling 2x2 fine terrain grid detects rivers/mountains, describes tiles, and detours inside Wuling', () => {
-  assert.equal(getWulingFineTerrainAt(46, 49), 1); // 무양 open interior
-  assert.equal(describeW2TerrainAt(46, 49).code, 'city');
-  assert.equal(describeW2TerrainAt(183, 325).code, 'pass');
-
-  const route = calculateRoadRoute({
-    start: { x: 145, y: 94 }, // 천릉성
-    end: { x: 165, y: 231 }, // 유양
-    avoidTerrain: true,
-    baseTime: Date.parse('2026-12-07T10:00:00+09:00'),
-  });
-  assert.ok(route.autoDetourWaypoints.length >= 1);
-  assert.ok(route.rawTotalTiles >= route.directTiles);
 });

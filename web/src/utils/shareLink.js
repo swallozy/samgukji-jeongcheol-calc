@@ -4,28 +4,10 @@
  * - v1(무접두사): 기존 공유 링크 하위 호환 디코딩 지원
  */
 import {
-  DEFAULT_ROAD_TIMING,
   LEVEL_BRACKET_PENALTIES,
   SEASON_META,
   SIEGE_TARGET_PRESETS,
-  W2_VERIFIED_MARKERS,
 } from '@jeongcheol/core';
-
-function markersMatchDefault(markers) {
-  if (!Array.isArray(markers) || markers.length !== W2_VERIFIED_MARKERS.length) return false;
-  return markers.every((m, idx) => {
-    const def = W2_VERIFIED_MARKERS[idx];
-    return (
-      m &&
-      m.name === def.name &&
-      m.type === def.type &&
-      (m.level ?? null) === (def.level ?? null) &&
-      Number(m.x) === Number(def.x) &&
-      Number(m.y) === Number(def.y) &&
-      !m.owned
-    );
-  });
-}
 
 function presetsMatchDefault(presets) {
   if (!Array.isArray(presets) || presets.length !== SIEGE_TARGET_PRESETS.length) return false;
@@ -221,40 +203,6 @@ export function encodeShareState(state) {
     stt: state.singleTargetTimeMs,
     ev: Array.isArray(state.events) ? state.events.slice(0, 60) : [],
   };
-  if (state.roadPlan) {
-    const sx = state.roadPlan.start?.x;
-    const sy = state.roadPlan.start?.y;
-    const ex = state.roadPlan.end?.x;
-    const ey = state.roadPlan.end?.y;
-    compact.rp = {
-      s: sx !== '' && sx != null && sy !== '' && sy != null ? [sx, sy] : null,
-      e: ex !== '' && ex != null && ey !== '' && ey != null ? [ex, ey] : null,
-      w: Array.isArray(state.roadPlan.waypoints)
-        ? state.roadPlan.waypoints.slice(0, 30).map((pt) => [pt.x, pt.y])
-        : [],
-      c: state.roadPlan.completedTiles || 0,
-      m: state.roadPlan.moveSecondsPerTile ?? DEFAULT_ROAD_TIMING.moveSecondsPerTile,
-      o: state.roadPlan.occupySecondsPerTile ?? DEFAULT_ROAD_TIMING.occupySecondsPerTile,
-      pm: state.roadPlan.pacingMode || 'sequential',
-      cs: state.roadPlan.customSecondsPerTile ?? 188,
-      l: 1,
-      np: true,
-      ata: state.roadPlan.autoTerrainAvoidance !== false,
-      uld: state.roadPlan.useLiveDeparture !== false,
-      da: state.roadPlan.departureAtMs ?? null,
-    };
-  }
-  if (Array.isArray(state.mapMarkers) && !markersMatchDefault(state.mapMarkers)) {
-    compact.mm = state.mapMarkers.slice(0, 200).map((mk) => ({
-      n: mk.name,
-      t: mk.type,
-      lv: mk.level ?? null,
-      x: mk.x,
-      y: mk.y,
-      ow: mk.owned ? 1 : 0,
-      nt: mk.note || '',
-    }));
-  }
   if (
     state.tickIntervalMinutes !== undefined &&
     state.tickIntervalMinutes !== (SEASON_META.tickIntervalMinutes ?? 5)
@@ -281,57 +229,7 @@ export function decodeShareState(encoded) {
     const data = JSON.parse(json);
     if (!data || data.v !== 1) return null;
 
-    const safeTab = ['single', 'timeline', 'map', 'presets'].includes(data.tab) ? data.tab : 'single';
-
-    const roadPlan =
-      data.rp && typeof data.rp === 'object'
-        ? {
-            start: Array.isArray(data.rp.s)
-              ? {
-                  x: Math.round(clampFinite(data.rp.s[0], 1, 1500, 1)),
-                  y: Math.round(clampFinite(data.rp.s[1], 1, 1500, 1)),
-                }
-              : { x: '', y: '' },
-            end: Array.isArray(data.rp.e)
-              ? {
-                  x: Math.round(clampFinite(data.rp.e[0], 1, 1500, 1)),
-                  y: Math.round(clampFinite(data.rp.e[1], 1, 1500, 1)),
-                }
-              : { x: '', y: '' },
-            waypoints: Array.isArray(data.rp.w)
-              ? data.rp.w.slice(0, 30).map((pt) => ({
-                  x: Math.round(clampFinite(pt?.[0], 1, 1500, 740)),
-                  y: Math.round(clampFinite(pt?.[1], 1, 1500, 745)),
-                }))
-              : undefined,
-            completedTiles: Math.floor(clampFinite(data.rp.c, 0, 5000, 0)),
-            moveSecondsPerTile: clampFinite(data.rp.m, 0, 3600, DEFAULT_ROAD_TIMING.moveSecondsPerTile),
-            occupySecondsPerTile: clampFinite(data.rp.o, 0, 3600, DEFAULT_ROAD_TIMING.occupySecondsPerTile),
-            pacingMode: ['sequential', 'relay', 'march_only', 'custom'].includes(data.rp.pm)
-              ? data.rp.pm
-              : 'sequential',
-            customSecondsPerTile: clampFinite(data.rp.cs, 0, 7200, 188),
-            lanes: 1,
-            nightPenaltyEnabled: true,
-            autoTerrainAvoidance: data.rp.ata !== undefined ? Boolean(data.rp.ata) : true,
-            useLiveDeparture: data.rp.uld !== undefined ? Boolean(data.rp.uld) : true,
-            departureAtMs: Number.isFinite(Number(data.rp.da)) ? Number(data.rp.da) : undefined,
-          }
-        : undefined;
-
-    const mapMarkers = Array.isArray(data.mm)
-      ? data.mm.slice(0, 200).map((m, idx) => ({
-          id: `mk-shared-${idx}`,
-          name: String(m?.n || `거점 ${idx + 1}`).slice(0, 40),
-          type: ['city', 'gate', 'dock', 'keypoint'].includes(m?.t) ? m.t : 'city',
-          level: m?.lv == null ? null : clampFinite(m.lv, 1, 20, 10),
-          x: Math.round(clampFinite(m?.x, 1, 1500, 740)),
-          y: Math.round(clampFinite(m?.y, 1, 1500, 745)),
-          owned: Boolean(m?.ow),
-          note: String(m?.nt || '').slice(0, 80),
-          verified: false,
-        }))
-      : undefined;
+    const safeTab = ['single', 'timeline', 'presets'].includes(data.tab) ? data.tab : 'single';
 
     const sanitizedEvents = Array.isArray(data.ev)
       ? data.ev.slice(0, 60).map(sanitizeTarget).filter(Boolean)
@@ -357,8 +255,6 @@ export function decodeShareState(encoded) {
       singleTarget: sanitizeTarget(data.st),
       singleTargetTimeMs: Number.isFinite(Number(data.stt)) ? Number(data.stt) : undefined,
       events: sanitizedEvents,
-      roadPlan,
-      mapMarkers,
     };
   } catch {
     return null;
