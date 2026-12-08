@@ -347,7 +347,21 @@ function pointToSegmentDistance(pt, a, b) {
   return Math.hypot(pt.x - (a.x + t * dx), pt.y - (a.y + t * dy));
 }
 
-function simplifyPolylineRDP(pts, epsilon = 16) {
+const BLOCKED_TERRAIN_COST = 1e6;
+
+function isSegmentBlockedOnGrid(a, b, gw, gh, cellTiles, costs, blockedThreshold = 1e5) {
+  const steps = Math.max(1, Math.ceil(Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y))));
+  for (let i = 1; i < steps; i += 1) {
+    const t = i / steps;
+    const x = a.x + (b.x - a.x) * t;
+    const y = a.y + (b.y - a.y) * t;
+    const { gx, gy } = worldToGridCell({ x, y }, gw, gh, cellTiles);
+    if (costs[gy * gw + gx] >= blockedThreshold) return true;
+  }
+  return false;
+}
+
+function simplifyPolylineCollisionFree(pts, epsilon, gw, gh, cellTiles, costs) {
   if (pts.length <= 2) return pts;
   let maxDist = 0;
   let maxIdx = 0;
@@ -360,15 +374,18 @@ function simplifyPolylineRDP(pts, epsilon = 16) {
       maxIdx = i;
     }
   }
-  if (maxDist > epsilon) {
-    const left = simplifyPolylineRDP(pts.slice(0, maxIdx + 1), epsilon);
-    const right = simplifyPolylineRDP(pts.slice(maxIdx), epsilon);
+  const mustSplitForObstacle =
+    maxDist <= epsilon && isSegmentBlockedOnGrid(first, last, gw, gh, cellTiles, costs);
+  if (maxDist > epsilon || mustSplitForObstacle) {
+    const splitIdx = maxIdx > 0 && maxIdx < pts.length - 1 ? maxIdx : Math.floor(pts.length / 2);
+    const left = simplifyPolylineCollisionFree(pts.slice(0, splitIdx + 1), epsilon, gw, gh, cellTiles, costs);
+    const right = simplifyPolylineCollisionFree(pts.slice(splitIdx), epsilon, gw, gh, cellTiles, costs);
     return [...left.slice(0, -1), ...right];
   }
   return [first, last];
 }
 
-function buildTerrainCostMap(markers = W2_VERIFIED_MARKERS, ridgePenalty = 5.5, riverPenalty = 4.5) {
+function buildTerrainCostMap(markers = W2_VERIFIED_MARKERS, ridgePenalty = BLOCKED_TERRAIN_COST, riverPenalty = BLOCKED_TERRAIN_COST) {
   const size = W2_TERRAIN_GRID_SIZE;
   const raw = getW2TerrainGrid();
   const costs = new Float32Array(size * size);
@@ -393,7 +410,7 @@ function buildTerrainCostMap(markers = W2_VERIFIED_MARKERS, ridgePenalty = 5.5, 
   return costs;
 }
 
-function buildWulingFineCostMap(markers = W2_VERIFIED_MARKERS, ridgePenalty = 24, riverPenalty = 18) {
+function buildWulingFineCostMap(markers = W2_VERIFIED_MARKERS, ridgePenalty = BLOCKED_TERRAIN_COST, riverPenalty = BLOCKED_TERRAIN_COST) {
   const gw = WULING_TERRAIN_WIDTH;
   const gh = WULING_TERRAIN_HEIGHT;
   const cellTiles = WULING_TERRAIN_CELL_TILES;
@@ -422,8 +439,8 @@ function buildWulingFineCostMap(markers = W2_VERIFIED_MARKERS, ridgePenalty = 24
       if (!mk || (mk.type !== 'gate' && mk.type !== 'pass' && mk.type !== 'keypoint')) continue;
       if (mk.x > gw * cellTiles + 10 || mk.y > gh * cellTiles + 10) continue;
       const { gx, gy } = worldToGridCell(mk, gw, gh, cellTiles);
-      for (let dy = -2; dy <= 2; dy += 1) {
-        for (let dx = -2; dx <= 2; dx += 1) {
+      for (let dy = -1; dy <= 1; dy += 1) {
+        for (let dx = -1; dx <= 1; dx += 1) {
           const nx = gx + dx;
           const ny = gy + dy;
           if (nx >= 0 && nx < gw && ny >= 0 && ny < gh) {
@@ -532,7 +549,7 @@ function runTerrainAStar({
         if (dx !== 0 && dy !== 0) {
           const sideA = costs[cy * gw + nx];
           const sideB = costs[ny * gw + cx];
-          if (sideA > 1.5 && sideB > 1.5) {
+          if (sideA >= 1e5 && sideB >= 1e5) {
             stepCost = Math.max(stepCost, Math.min(sideA, sideB));
           }
         }
@@ -561,7 +578,7 @@ function runTerrainAStar({
   cellChain[0] = safeStart;
   cellChain[cellChain.length - 1] = safeEnd;
 
-  const simplified = simplifyPolylineRDP(cellChain, simplifyEpsilon);
+  const simplified = simplifyPolylineCollisionFree(cellChain, simplifyEpsilon, gw, gh, cellTiles, costs);
   return simplified.slice(1, -1).filter((pt) => {
     const dStart = Math.max(Math.abs(pt.x - safeStart.x), Math.abs(pt.y - safeStart.y));
     const dEnd = Math.max(Math.abs(pt.x - safeEnd.x), Math.abs(pt.y - safeEnd.y));
@@ -576,8 +593,8 @@ export function findTerrainDetourWaypoints({
   start,
   end,
   markers = W2_VERIFIED_MARKERS,
-  ridgePenalty = 5.5,
-  riverPenalty = 4.5,
+  ridgePenalty = BLOCKED_TERRAIN_COST,
+  riverPenalty = BLOCKED_TERRAIN_COST,
   simplifyEpsilon = 16,
 } = {}) {
   const safeStart = normalizeMapPoint(start, { x: 235, y: 582 });
@@ -595,11 +612,11 @@ export function findTerrainDetourWaypoints({
       gw: WULING_TERRAIN_WIDTH,
       gh: WULING_TERRAIN_HEIGHT,
       cellTiles: WULING_TERRAIN_CELL_TILES,
-      costs: buildWulingFineCostMap(markers, Math.max(24, ridgePenalty * 4), Math.max(18, riverPenalty * 4)),
+      costs: buildWulingFineCostMap(markers, ridgePenalty, riverPenalty),
       safeStart,
       safeEnd,
       simplifyEpsilon: Math.min(simplifyEpsilon, 4),
-      minEndpointMargin: 5,
+      minEndpointMargin: 4,
     });
   }
 
