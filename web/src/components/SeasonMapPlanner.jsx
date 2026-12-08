@@ -208,7 +208,7 @@ export function SeasonMapPlanner({
   useEffect(() => {
     let cancelled = false;
     listWarpedOverlaysFromDb().then(async (rows) => {
-      if (cancelled || !rows.length) return;
+      if (cancelled) return;
       const hydrated = [];
       for (const row of rows) {
         try {
@@ -221,6 +221,37 @@ export function SeasonMapPlanner({
       if (!cancelled && hydrated.length > 0) {
         setWarpedOverlays(hydrated);
         setShowBuiltinVectors(false);
+        return;
+      }
+      // IndexedDB에 사용자 보정본이 없으면 기본 내장 무릉 33장 1:1 합성 지도 자동 로드
+      try {
+        const base = import.meta.env.BASE_URL || '/';
+        const builtinSrc = `${base}maps/w2-wuling-stitched.png`;
+        const image = await loadImageFromSrc(builtinSrc);
+        if (!cancelled) {
+          setWarpedOverlays([
+            {
+              id: 'builtin-wuling-33',
+              name: '무릉 1:1 실사 합성 (33장)',
+              dataUrl: builtinSrc,
+              image,
+              minU: -14,
+              maxU: 642.1538461538461,
+              minV: -440,
+              maxV: 525,
+              centerX: 165,
+              centerY: 185,
+              spanU: 656,
+              spanV: 965,
+              visible: true,
+              opacity: 0.9,
+              createdAt: 0,
+            },
+          ]);
+          setShowBuiltinVectors(false);
+        }
+      } catch {
+        // ignore if static asset missing
       }
     });
     return () => {
